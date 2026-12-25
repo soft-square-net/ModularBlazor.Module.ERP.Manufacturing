@@ -10,6 +10,29 @@ public static class Rules
     /// <summary>MasterData's item codes, at most 30.</summary>
     public const int ItemCodeMaxLength = 30;
 
+    public const int BomNameMaxLength = 60;
+    public const int ReasonMaxLength = 500;
+    public const int OperationNameMaxLength = 100;
+
+    /// <summary>A version name of a bill of materials: 1 to 60 characters, trimmed.</summary>
+    public static string BomName(string? name)
+    {
+        var text = name?.Trim() ?? "";
+        return text.Length is >= 1 and <= BomNameMaxLength ? text : throw new DomainException($"A version name is 1 to {BomNameMaxLength} characters.");
+    }
+
+    /// <summary>A quantity: more than 0, at most 1,000,000,000, four decimals at most.</summary>
+    public static decimal Quantity(decimal value, string what) =>
+        value > 0 && value <= 1_000_000_000m && decimal.Round(value, 4) == value ? value : throw new DomainException($"The {what} is more than 0, at most 1,000,000,000 and has at most four decimals.");
+
+    /// <summary>A percent: 0 to 100 with at most two decimals.</summary>
+    public static decimal Percent(decimal value, string what) =>
+        value is >= 0 and <= 100 && decimal.Round(value, 2) == value ? value : throw new DomainException($"The {what} is from 0 to 100 with at most two decimals.");
+
+    /// <summary>An amount of money: not negative, at most 1,000,000,000, two decimals at most.</summary>
+    public static decimal Money(decimal value, string what) =>
+        value is >= 0 and <= 1_000_000_000m && decimal.Round(value, 2) == value ? value : throw new DomainException($"The {what} is not negative, at most 1,000,000,000 and has at most two decimals.");
+
     /// <summary>An item code as MasterData sends it: trimmed and in capitals, so the same code from two events is the same code. Never refused (MasterData owns the rule).</summary>
     public static string ItemCode(string? code) => (code ?? "").Trim().ToUpperInvariant();
 

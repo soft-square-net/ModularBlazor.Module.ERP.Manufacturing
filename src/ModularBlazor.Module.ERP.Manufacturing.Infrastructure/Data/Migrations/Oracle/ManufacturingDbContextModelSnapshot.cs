@@ -22,6 +22,83 @@ namespace ModularBlazor.Module.ERP.Manufacturing.Infrastructure.Data.Migrations.
 
             OracleModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate.Bom", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("BatchQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("DECIMAL(18,4)");
+
+                    b.Property<string>("CopiedFrom")
+                        .HasMaxLength(60)
+                        .HasColumnType("NVARCHAR2(60)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("NVARCHAR2(100)");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("NVARCHAR2(100)");
+
+                    b.Property<string>("ItemCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("NVARCHAR2(30)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("NVARCHAR2(60)");
+
+                    b.Property<string>("RejectedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("NVARCHAR2(500)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("SubmittedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("NVARCHAR2(100)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("NUMBER(10)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "ItemCode", "Name")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "ItemCode", "Status");
+
+                    b.ToTable("erp_manufacturing_boms", (string)null);
+                });
+
             modelBuilder.Entity("ModularBlazor.Module.ERP.Manufacturing.Core.CompanyAggregate.CompanyCopy", b =>
                 {
                     b.Property<int>("Id")
@@ -128,6 +205,47 @@ namespace ModularBlazor.Module.ERP.Manufacturing.Infrastructure.Data.Migrations.
                     b.ToTable("erp_manufacturing_items", (string)null);
                 });
 
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Manufacturing.Core.ItemAggregate.ItemCostCopy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AsOf")
+                        .IsRequired()
+                        .HasColumnType("NVARCHAR2(10)");
+
+                    b.Property<string>("CompanyCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<string>("ItemCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("NVARCHAR2(30)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("DECIMAL(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CompanyCode", "ItemCode")
+                        .IsUnique();
+
+                    b.ToTable("erp_manufacturing_item_costs", (string)null);
+                });
+
             modelBuilder.Entity("soft.square.net.WebApi.Data.Messaging.InboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -190,6 +308,87 @@ namespace ModularBlazor.Module.ERP.Manufacturing.Infrastructure.Data.Migrations.
                     b.HasIndex("SentAt", "OccurredAt");
 
                     b.ToTable("erp_manufacturing_integration_outbox", (string)null);
+                });
+
+            modelBuilder.Entity("ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate.Bom", b =>
+                {
+                    b.OwnsMany("ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate.BomComponent", "Components", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("NUMBER(10)");
+
+                            OraclePropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<int>("BomId")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<string>("ItemCode")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("NVARCHAR2(30)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<decimal>("Quantity")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("DECIMAL(18,4)");
+
+                            b1.Property<decimal>("ScrapPercent")
+                                .HasPrecision(5, 2)
+                                .HasColumnType("DECIMAL(5,2)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("BomId");
+
+                            b1.ToTable("bom_components", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("BomId");
+                        });
+
+                    b.OwnsMany("ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate.BomOperation", "Operations", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("NUMBER(10)");
+
+                            OraclePropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<int>("BomId")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<decimal>("Minutes")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("DECIMAL(18,4)");
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasMaxLength(100)
+                                .HasColumnType("NVARCHAR2(100)");
+
+                            b1.Property<decimal>("RatePerHour")
+                                .HasPrecision(18, 2)
+                                .HasColumnType("DECIMAL(18,2)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("BomId");
+
+                            b1.ToTable("bom_operations", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("BomId");
+                        });
+
+                    b.Navigation("Components");
+
+                    b.Navigation("Operations");
                 });
 #pragma warning restore 612, 618
         }

@@ -41,6 +41,418 @@
         }
       }
     },
+    "/api/erp-manufacturing/boms": {
+      "get": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_ListBoms",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BomSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_CreateBom",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/boms/{id}": {
+      "get": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_GetBom",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_UpdateBom",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BomEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_DeleteBom",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/boms/{id}/cost/{company}": {
+      "get": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_GetBomCost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomCostDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/boms/{id}/copy": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_CopyBom",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/boms/{id}/submit": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_SubmitBom",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/boms/{id}/reopen": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_ReopenBom",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/boms/{id}/approve": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_ApproveBom",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/boms/{id}/reject": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_RejectBom",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/erp-manufacturing/items": {
       "get": {
         "tags": [
@@ -84,6 +496,508 @@
   },
   "components": {
     "schemas": {
+      "BomComponentDto": {
+        "required": [
+          "lineNumber",
+          "itemCode",
+          "nameEn",
+          "nameAr",
+          "unitCode",
+          "quantity",
+          "scrapPercent",
+          "quantityWithScrap"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "scrapPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "quantityWithScrap": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "BomComponentInput": {
+        "required": [
+          "itemCode",
+          "quantity",
+          "scrapPercent"
+        ],
+        "type": "object",
+        "properties": {
+          "itemCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "scrapPercent": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "BomCostComponentDto": {
+        "required": [
+          "lineNumber",
+          "itemCode",
+          "nameEn",
+          "nameAr",
+          "unitCode",
+          "quantityWithScrap",
+          "unitCost",
+          "cost"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "quantityWithScrap": {
+            "type": "number",
+            "format": "double"
+          },
+          "unitCost": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "cost": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "BomCostDto": {
+        "required": [
+          "bomId",
+          "companyCode",
+          "currency",
+          "itemCode",
+          "name",
+          "batchQuantity",
+          "components",
+          "operations",
+          "materialsCost",
+          "operationsCost",
+          "totalCost",
+          "unitCost",
+          "missingCosts"
+        ],
+        "type": "object",
+        "properties": {
+          "bomId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "companyCode": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "batchQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BomCostComponentDto"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BomOperationDto"
+            }
+          },
+          "materialsCost": {
+            "type": "number",
+            "format": "double"
+          },
+          "operationsCost": {
+            "type": "number",
+            "format": "double"
+          },
+          "totalCost": {
+            "type": "number",
+            "format": "double"
+          },
+          "unitCost": {
+            "type": "number",
+            "format": "double"
+          },
+          "missingCosts": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BomDto": {
+        "required": [
+          "id",
+          "itemCode",
+          "nameEn",
+          "nameAr",
+          "unitCode",
+          "name",
+          "status",
+          "isActive",
+          "batchQuantity",
+          "components",
+          "operations",
+          "createdAt",
+          "createdBy",
+          "submittedAt",
+          "submittedBy",
+          "decidedAt",
+          "decidedBy",
+          "rejectedReason",
+          "copiedFrom",
+          "canBeDecidedByMe",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "batchQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BomComponentDto"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BomOperationDto"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "submittedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "decidedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rejectedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "copiedFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canBeDecidedByMe": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BomEdit": {
+        "required": [
+          "version",
+          "input"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "input": {
+            "$ref": "#/components/schemas/BomInput"
+          }
+        }
+      },
+      "BomInput": {
+        "required": [
+          "itemCode",
+          "name",
+          "batchQuantity",
+          "components",
+          "operations"
+        ],
+        "type": "object",
+        "properties": {
+          "itemCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "batchQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "components": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BomComponentInput"
+            }
+          },
+          "operations": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BomOperationInput"
+            }
+          }
+        }
+      },
+      "BomOperationDto": {
+        "required": [
+          "lineNumber",
+          "name",
+          "minutes",
+          "ratePerHour",
+          "cost"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "minutes": {
+            "type": "number",
+            "format": "double"
+          },
+          "ratePerHour": {
+            "type": "number",
+            "format": "double"
+          },
+          "cost": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "BomOperationInput": {
+        "required": [
+          "name",
+          "minutes",
+          "ratePerHour"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "minutes": {
+            "type": "number",
+            "format": "double"
+          },
+          "ratePerHour": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "BomSummaryDto": {
+        "required": [
+          "id",
+          "itemCode",
+          "nameEn",
+          "nameAr",
+          "name",
+          "status",
+          "batchQuantity",
+          "unitCode",
+          "components",
+          "operations",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "batchQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "components": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "operations": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CopyBody": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "DashboardDto": {
         "required": [
           "companyCode",
@@ -185,6 +1099,48 @@
           },
           "canBeUsed": {
             "type": "boolean"
+          }
+        }
+      },
+      "NewBom": {
+        "required": [
+          "input"
+        ],
+        "type": "object",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/BomInput"
+          }
+        }
+      },
+      "RejectBody": {
+        "required": [
+          "version",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "VersionBody": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       }

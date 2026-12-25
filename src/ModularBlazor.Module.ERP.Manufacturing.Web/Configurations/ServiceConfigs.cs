@@ -21,6 +21,7 @@ public static class ServiceConfigs
         // Integration event handlers, by pattern; the same patterns are the manifest's Subscriptions.
         services.AddIntegrationHandler<CompanyChangedHandler>(ManufacturingEvents.CompanyChanged);
         services.AddIntegrationHandler<ItemChangedHandler>(ManufacturingEvents.ItemChanged);
+        services.AddIntegrationHandler<StockPostedHandler>(ManufacturingEvents.StockPosted);
 
         services.AddMediatorSourceGen();
         return services;

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using ModularBlazor.Module.ERP.Manufacturing.Core;
+using ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate;
 using ModularBlazor.Module.ERP.Manufacturing.Core.ItemAggregate;
 using ModularBlazor.Module.ERP.Manufacturing.Core.CompanyAggregate;
 
@@ -31,5 +32,59 @@ public sealed class ItemCopyConfiguration : IEntityTypeConfiguration<ItemCopy>
         item.Property(i => i.Tracking).HasMaxLength(10);
         item.Ignore(i => i.CanBeUsed);
         item.HasIndex(i => new { i.TenantId, i.Code }).IsUnique();
+    }
+}
+
+public sealed class ItemCostCopyConfiguration : IEntityTypeConfiguration<ItemCostCopy>
+{
+    public void Configure(EntityTypeBuilder<ItemCostCopy> cost)
+    {
+        cost.ToTable("item_costs");
+        cost.Property(c => c.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        cost.Property(c => c.ItemCode).HasMaxLength(Rules.ItemCodeMaxLength);
+        cost.Property(c => c.UnitCost).HasPrecision(18, 4);
+        cost.HasIndex(c => new { c.TenantId, c.CompanyCode, c.ItemCode }).IsUnique();
+    }
+}
+
+public sealed class BomConfiguration : IEntityTypeConfiguration<Bom>
+{
+    public void Configure(EntityTypeBuilder<Bom> bom)
+    {
+        bom.ToTable("boms");
+        bom.Property(b => b.ItemCode).HasMaxLength(Rules.ItemCodeMaxLength);
+        bom.Property(b => b.Name).HasMaxLength(Rules.BomNameMaxLength);
+        bom.Property(b => b.BatchQuantity).HasPrecision(18, 4);
+        bom.Property(b => b.Status).HasConversion<string>().HasMaxLength(20);
+        bom.Property(b => b.CreatedBy).HasMaxLength(100);
+        bom.Property(b => b.SubmittedBy).HasMaxLength(100);
+        bom.Property(b => b.DecidedBy).HasMaxLength(100);
+        bom.Property(b => b.RejectedReason).HasMaxLength(Rules.ReasonMaxLength);
+        bom.Property(b => b.CopiedFrom).HasMaxLength(Rules.BomNameMaxLength);
+        bom.Property(b => b.Version).IsConcurrencyToken();
+        bom.HasIndex(b => new { b.TenantId, b.ItemCode, b.Name }).IsUnique();
+        bom.HasIndex(b => new { b.TenantId, b.ItemCode, b.Status });
+        bom.OwnsMany(b => b.Components, line =>
+        {
+            line.ToTable("bom_components");
+            line.WithOwner().HasForeignKey("BomId");
+            line.HasKey(l => l.Id);
+            line.Property(l => l.ItemCode).HasMaxLength(Rules.ItemCodeMaxLength);
+            line.Property(l => l.Quantity).HasPrecision(18, 4);
+            line.Property(l => l.ScrapPercent).HasPrecision(5, 2);
+            line.Ignore(l => l.QuantityWithScrap);
+        });
+        bom.OwnsMany(b => b.Operations, line =>
+        {
+            line.ToTable("bom_operations");
+            line.WithOwner().HasForeignKey("BomId");
+            line.HasKey(l => l.Id);
+            line.Property(l => l.Name).HasMaxLength(Rules.OperationNameMaxLength);
+            line.Property(l => l.Minutes).HasPrecision(18, 4);
+            line.Property(l => l.RatePerHour).HasPrecision(18, 2);
+            line.Ignore(l => l.Cost);
+        });
+        bom.Navigation(b => b.Components).UsePropertyAccessMode(PropertyAccessMode.Field);
+        bom.Navigation(b => b.Operations).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

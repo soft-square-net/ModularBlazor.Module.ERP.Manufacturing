@@ -50,6 +50,12 @@ public sealed class ItemCopyByCodeSpec : SingleResultSpecification<ItemCopy>
     public ItemCopyByCodeSpec(string code) => Query.Where(i => i.Code == code);
 }
 
+/// <summary>The items with these codes, untracked.</summary>
+public sealed class ItemCopiesByCodesSpec : Specification<ItemCopy>
+{
+    public ItemCopiesByCodesSpec(IReadOnlyCollection<string> codes) => Query.Where(i => codes.Contains(i.Code)).AsNoTracking();
+}
+
 /// <summary>The items a bill of materials may name, by code; <paramref name="usableOnly"/> keeps only the stocked, active ones.</summary>
 public sealed class ItemCopiesSpec : Specification<ItemCopy>
 {

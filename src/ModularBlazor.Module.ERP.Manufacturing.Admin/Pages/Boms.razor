@@ -1,0 +1,484 @@
+@page "/erp-manufacturing/boms"
+@inherits ManufacturingPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* Bills of materials: a MudTail data table of the bills, a card for the chosen one (components with scrap, operations, what a batch costs in a company, and the moves: submit, approve, reject, reopen, copy) and a form to write or change a draft. The cards, the line tables and the forms use plain markup: MudTail has no card, editable grid or form components yet. *@
+
+<PageHeader Title="@L["Bills of materials"]" />
+
+<div class="mud-container rp-page">
+  <header class="rp-header">
+    <form class="rp-toolbar" id="rp-filter" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+      <label class="rp-field">@L["Item"]<input id="rp-f-item" class="mud-input-slot" dir="ltr" maxlength="30" @bind="_itemFilter" /></label>
+      <label class="rp-field">@L["Status"]
+        <select id="rp-f-status" class="mud-input-slot" @bind="_status">
+          <option value="">@L["All"]</option>
+          @foreach (var s in Statuses)
+          {
+            <option value="@s">@StatusText(s)</option>
+          }
+        </select>
+      </label>
+      <button type="submit" id="rp-f-go" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" disabled="@Busy">@L["Search"]</button>
+      <button type="button" id="rp-new" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="NewBomAsync" disabled="@Busy">@L["New bill of materials"]</button>
+    </form>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 rp-error" role="alert">@Error</p>
+  }
+
+  <section class="mud-paper mud-elevation-2 rp-card" id="rp-boms-card">
+    <MudTailDataTable @ref="_table" Columns="Columns" OnRowClick="OpenAsync" EmptyText="@L["No bills of materials."]" />
+    <div class="rp-toolbar"><span class="rp-muted" id="rp-count">@L["{0} bills", _count]</span></div>
+  </section>
+
+  @if (_bom is { } bom && _form is null)
+  {
+    <section class="mud-paper mud-elevation-2 rp-card" id="rp-bom-card">
+      <h2 class="mud-typography mud-typography-h6">@bom.ItemCode - @Name(bom.NameEn, bom.NameAr) - @bom.Name - <span id="rp-bom-status">@StatusText(bom.Status)</span></h2>
+      <dl class="rp-facts">
+        <div><dt>@L["Makes"]</dt><dd><bdi dir="ltr" id="rp-bom-batch">@Qty(bom.BatchQuantity) @bom.UnitCode</bdi></dd></div>
+        <div><dt>@L["Active"]</dt><dd id="rp-bom-active">@(bom.IsActive ? L["Yes"] : L["No"])</dd></div>
+        <div><dt>@L["Written by"]</dt><dd>@(bom.CreatedBy ?? "-")</dd></div>
+        @if (bom.CopiedFrom is { } from) { <div><dt>@L["Copied from"]</dt><dd id="rp-bom-from">@from</dd></div> }
+        @if (bom.SubmittedBy is { } submitter) { <div><dt>@L["Submitted by"]</dt><dd>@submitter</dd></div> }
+        @if (bom.DecidedBy is { } decider) { <div><dt>@(bom.Status == "rejected" ? L["Rejected by"] : L["Approved by"])</dt><dd>@decider</dd></div> }
+        @if (bom.RejectedReason is { } why) { <div><dt>@L["Reason"]</dt><dd id="rp-bom-reason">@why</dd></div> }
+      </dl>
+      <h3 class="mud-typography mud-typography-subtitle1">@L["Components"]</h3>
+      @if (bom.Components.Count > 0)
+      {
+        <div class="rp-scroll">
+          <table class="rp-table" id="rp-bom-components">
+            <thead>
+              <tr><th>@L["Item"]</th><th class="rp-num">@L["Quantity"]</th><th>@L["Unit"]</th><th class="rp-num">@L["Scrap %"]</th><th class="rp-num">@L["To take"]</th></tr>
+            </thead>
+            <tbody>
+              @foreach (var c in bom.Components)
+              {
+                <tr data-item="@c.ItemCode">
+                  <td>@($"{c.ItemCode} - {Name(c.NameEn, c.NameAr)}")</td>
+                  <td class="rp-num"><bdi dir="ltr">@Qty(c.Quantity)</bdi></td>
+                  <td>@c.UnitCode</td>
+                  <td class="rp-num"><bdi dir="ltr">@Qty(c.ScrapPercent)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Qty(c.QuantityWithScrap)</bdi></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      else { <p class="rp-muted">@L["No components yet."]</p> }
+      @if (bom.Operations.Count > 0)
+      {
+        <h3 class="mud-typography mud-typography-subtitle1">@L["Operations"]</h3>
+        <div class="rp-scroll">
+          <table class="rp-table" id="rp-bom-operations">
+            <thead>
+              <tr><th>@L["Operation"]</th><th class="rp-num">@L["Minutes"]</th><th class="rp-num">@L["Rate per hour"]</th><th class="rp-num">@L["Cost"]</th></tr>
+            </thead>
+            <tbody>
+              @foreach (var o in bom.Operations)
+              {
+                <tr>
+                  <td>@o.Name</td>
+                  <td class="rp-num"><bdi dir="ltr">@Qty(o.Minutes)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(o.RatePerHour)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(o.Cost)</bdi></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      <div class="rp-row-actions">
+        @if (bom.Status == "draft")
+        {
+          <button type="button" id="rp-edit" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="EditBom" disabled="@Busy">@L["Edit"]</button>
+          <button type="button" id="rp-submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="() => MoveAsync(() => Api.SubmitBomAsync(bom.Id, new VersionBody { Version = bom.Version }))" disabled="@(Busy || bom.Components.Count == 0)">@L["Submit"]</button>
+          <button type="button" id="rp-delete" class="mud-button-root mud-button-text mud-button-error mud-button-medium" @onclick="DeleteAsync" disabled="@Busy">@L["Delete"]</button>
+        }
+        else if (bom.Status == "submitted")
+        {
+          @if (bom.CanBeDecidedByMe)
+          {
+            <button type="button" id="rp-approve" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="() => MoveAsync(() => Api.ApproveBomAsync(bom.Id, new VersionBody { Version = bom.Version }))" disabled="@Busy">@L["Approve"]</button>
+            <button type="button" id="rp-reject" class="mud-button-root mud-button-outlined mud-button-error mud-button-medium" @onclick="() => _rejecting = true" disabled="@Busy">@L["Reject"]</button>
+          }
+          else
+          {
+            <p class="mud-typography mud-typography-body2 rp-muted" id="rp-second-person">@L["A second person approves or rejects this bill, not the one who submitted it."]</p>
+          }
+        }
+        else if (bom.Status == "rejected")
+        {
+          <button type="button" id="rp-reopen" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => MoveAsync(() => Api.ReopenBomAsync(bom.Id, new VersionBody { Version = bom.Version }))" disabled="@Busy">@L["Reopen as a draft"]</button>
+        }
+        <button type="button" id="rp-copy" class="mud-button-root mud-button-text mud-button-primary mud-button-medium" @onclick="StartCopy" disabled="@Busy">@L["Copy to a new version"]</button>
+      </div>
+      <form class="rp-toolbar" id="rp-cost-form" @onsubmit="CostAsync" @onsubmit:preventDefault>
+        <label class="rp-field">@L["Company"]
+          <select id="rp-company" class="mud-input-slot" @bind="_company">
+            @foreach (var c in _companies)
+            {
+              <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+            }
+          </select>
+        </label>
+        <button type="submit" id="rp-cost-go" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" disabled="@(Busy || _company.Length == 0)">@L["What does it cost?"]</button>
+      </form>
+      @if (_cost is { } cost)
+      {
+        <div id="rp-cost">
+          <div class="rp-scroll">
+            <table class="rp-table" id="rp-cost-rows">
+              <thead>
+                <tr><th>@L["Item"]</th><th class="rp-num">@L["To take"]</th><th class="rp-num">@L["Last cost"]</th><th class="rp-num">@L["Cost"]</th></tr>
+              </thead>
+              <tbody>
+                @foreach (var c in cost.Components)
+                {
+                  <tr data-item="@c.ItemCode">
+                    <td>@($"{c.ItemCode} - {Name(c.NameEn, c.NameAr)}")</td>
+                    <td class="rp-num"><bdi dir="ltr">@Qty(c.QuantityWithScrap) @c.UnitCode</bdi></td>
+                    <td class="rp-num"><bdi dir="ltr">@(c.UnitCost is { } u ? Money(u) : "-")</bdi></td>
+                    <td class="rp-num"><bdi dir="ltr">@(c.Cost is { } x ? Money(x) : "-")</bdi></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <dl class="rp-facts">
+            <div><dt>@L["Materials"]</dt><dd><bdi dir="ltr" id="rp-cost-materials">@Money(cost.MaterialsCost) @cost.Currency</bdi></dd></div>
+            <div><dt>@L["Operations"]</dt><dd><bdi dir="ltr" id="rp-cost-operations">@Money(cost.OperationsCost) @cost.Currency</bdi></dd></div>
+            <div><dt>@L["Total for a batch"]</dt><dd><bdi dir="ltr" id="rp-cost-total">@Money(cost.TotalCost) @cost.Currency</bdi></dd></div>
+            <div><dt>@L["Per unit"]</dt><dd><bdi dir="ltr" id="rp-cost-unit">@Qty(cost.UnitCost) @cost.Currency</bdi></dd></div>
+          </dl>
+          @if (cost.MissingCosts > 0) { <p class="rp-error" id="rp-cost-missing">@L["{0} components have no cost yet; the total is more than shown.", cost.MissingCosts]</p> }
+        </div>
+      }
+      @if (_rejecting)
+      {
+        <form class="rp-form" id="rp-reject-form" @onsubmit="RejectAsync" @onsubmit:preventDefault>
+          <label class="rp-field">@L["Reason"]<input id="rp-reject-reason" class="mud-input-slot" dir="auto" required maxlength="500" @bind="_reason" /></label>
+          <div class="rp-row-actions">
+            <button type="submit" id="rp-reject-go" class="mud-button-root mud-button-filled mud-button-error mud-button-medium" disabled="@Busy">@L["Reject"]</button>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _rejecting = false">@L["Cancel"]</button>
+          </div>
+        </form>
+      }
+      @if (_copying)
+      {
+        <form class="rp-form" id="rp-copy-form" @onsubmit="CopyAsync" @onsubmit:preventDefault>
+          <label class="rp-field">@L["Version name"]<input id="rp-copy-name" class="mud-input-slot" dir="auto" required maxlength="60" @bind="_copyName" /></label>
+          <div class="rp-row-actions">
+            <button type="submit" id="rp-copy-go" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Copy"]</button>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _copying = false">@L["Cancel"]</button>
+          </div>
+        </form>
+      }
+    </section>
+  }
+
+  @if (_form is { } f)
+  {
+    <section class="mud-paper mud-elevation-2 rp-card" id="rp-bom-form-card">
+      <h2 class="mud-typography mud-typography-h6">@(f.Id is null ? L["New bill of materials"] : L["Edit bill of materials"])</h2>
+      <form id="rp-bom-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <div class="rp-form">
+          <label class="rp-field">@L["Item made"]
+            <select id="rp-b-item" class="mud-input-slot" required disabled="@(f.Id is not null)" @bind="f.ItemCode">
+              <option value="">@L["Choose an item"]</option>
+              @foreach (var i in _items)
+              {
+                <option value="@i.Code">@($"{i.Code} - {Name(i.NameEn, i.NameAr)}")</option>
+              }
+            </select>
+          </label>
+          <label class="rp-field">@L["Version name"]<input id="rp-b-name" class="mud-input-slot" dir="auto" required maxlength="60" @bind="f.Name" /></label>
+          <label class="rp-field">@L["Batch quantity"]<input id="rp-b-batch" type="number" step="0.0001" min="0.0001" class="mud-input-slot" dir="ltr" required @bind="f.BatchQuantity" /></label>
+        </div>
+        <h3 class="mud-typography mud-typography-subtitle1">@L["Components"]</h3>
+        <div class="rp-scroll">
+          <table class="rp-table" id="rp-form-components">
+            <thead>
+              <tr><th>@L["Item"]</th><th class="rp-num">@L["Quantity"]</th><th class="rp-num">@L["Scrap %"]</th><th></th></tr>
+            </thead>
+            <tbody>
+              @for (var i = 0; i < f.Components.Count; i++)
+              {
+                var row = f.Components[i];
+                var index = i;
+                <tr class="rp-form-row">
+                  <td>
+                    <select class="mud-input-slot rp-c-item" required @bind="row.ItemCode">
+                      <option value="">@L["Choose an item"]</option>
+                      @foreach (var item in _items.Where(x => x.Code != f.ItemCode && !f.Components.Any(o => o != row && o.ItemCode == x.Code)))
+                      {
+                        <option value="@item.Code">@($"{item.Code} - {Name(item.NameEn, item.NameAr)}")</option>
+                      }
+                    </select>
+                  </td>
+                  <td class="rp-num"><input type="number" step="0.0001" min="0.0001" class="mud-input-slot rp-c-qty" dir="ltr" required @bind="row.Quantity" /></td>
+                  <td class="rp-num"><input type="number" step="0.01" min="0" max="100" class="mud-input-slot rp-c-scrap" dir="ltr" @bind="row.ScrapPercent" /></td>
+                  <td class="rp-row-actions-cell"><button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small rp-c-remove" @onclick="() => f.Components.RemoveAt(index)">@L["Remove"]</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="rp-row-actions">
+          <button type="button" id="rp-add-component" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" @onclick="f.AddComponent" disabled="@(f.Components.Count >= 200)">@L["Add a component"]</button>
+        </div>
+        <h3 class="mud-typography mud-typography-subtitle1">@L["Operations"]</h3>
+        <div class="rp-scroll">
+          <table class="rp-table" id="rp-form-operations">
+            <thead>
+              <tr><th>@L["Operation"]</th><th class="rp-num">@L["Minutes"]</th><th class="rp-num">@L["Rate per hour"]</th><th></th></tr>
+            </thead>
+            <tbody>
+              @for (var i = 0; i < f.Operations.Count; i++)
+              {
+                var row = f.Operations[i];
+                var index = i;
+                <tr class="rp-form-row">
+                  <td><input class="mud-input-slot rp-o-name" dir="auto" required maxlength="100" @bind="row.Name" /></td>
+                  <td class="rp-num"><input type="number" step="0.0001" min="0.0001" class="mud-input-slot rp-o-minutes" dir="ltr" required @bind="row.Minutes" /></td>
+                  <td class="rp-num"><input type="number" step="0.01" min="0" class="mud-input-slot rp-o-rate" dir="ltr" required @bind="row.RatePerHour" /></td>
+                  <td class="rp-row-actions-cell"><button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small rp-o-remove" @onclick="() => f.Operations.RemoveAt(index)">@L["Remove"]</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="rp-row-actions">
+          <button type="button" id="rp-add-operation" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" @onclick="f.AddOperation" disabled="@(f.Operations.Count >= 200)">@L["Add an operation"]</button>
+        </div>
+        <div class="rp-row-actions">
+          <button type="submit" id="rp-b-save" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Save"]</button>
+          <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _form = null">@L["Cancel"]</button>
+        </div>
+      </form>
+    </section>
+  }
+</div>
+
+@code {
+  private static readonly string[] Statuses = ["draft", "submitted", "approved", "rejected", "retired"];
+
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private sealed class ComponentForm
+  {
+    public string ItemCode { get; set; } = "";
+    public decimal Quantity { get; set; } = 1m;
+    public decimal? ScrapPercent { get; set; }
+  }
+
+  private sealed class OperationForm
+  {
+    public string Name { get; set; } = "";
+    public decimal Minutes { get; set; } = 1m;
+    public decimal RatePerHour { get; set; }
+  }
+
+  private sealed class BomForm
+  {
+    public int? Id { get; set; }
+    public int Version { get; set; }
+    public string ItemCode { get; set; } = "";
+    public string? Name { get; set; } = "V1";
+    public decimal BatchQuantity { get; set; } = 1m;
+    public List<ComponentForm> Components { get; set; } = [new ComponentForm()];
+    public List<OperationForm> Operations { get; set; } = [];
+    public void AddComponent() => Components.Add(new ComponentForm());
+    public void AddOperation() => Operations.Add(new OperationForm());
+  }
+
+  private List<Company> _companies = [];
+  private string _company = "";
+  private string _status = "";
+  private string _itemFilter = "";
+  private int _count;
+  private List<ItemDto> _items = [];
+  private BomDto? _bom;
+  private BomCostDto? _cost;
+  private BomForm? _form;
+  private bool _rejecting;
+  private bool _copying;
+  private string _reason = "";
+  private string _copyName = "";
+  private MudTailDataTable? _table;
+  private List<object>? _rows;
+
+  private IReadOnlyList<object> Columns =>
+  [
+    new { key = "item", title = L["Item"].Value, width = "160px" },
+    new { key = "itemname", title = L["Name"].Value },
+    new { key = "name", title = L["Version"].Value, width = "140px" },
+    new { key = "batch", title = L["Makes"].Value, width = "140px" },
+    new { key = "components", title = L["Components"].Value, width = "120px" },
+    new { key = "status", title = L["Status"].Value, width = "120px" },
+    new { key = "created", title = L["Entered"].Value, width = "120px" },
+  ];
+
+  private string StatusText(string status) => status switch
+  {
+    "submitted" => L["Submitted"].Value,
+    "approved" => L["Approved"].Value,
+    "rejected" => L["Rejected"].Value,
+    "retired" => L["Retired"].Value,
+    _ => L["Draft"].Value
+  };
+
+  private static string Money(decimal amount) => amount.ToString("N2", CultureInfo.InvariantCulture);
+  private static string Qty(decimal amount) => amount.ToString("0.####", CultureInfo.InvariantCulture);
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender)
+    {
+      await RunAsync(async () =>
+      {
+        _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+        _company = _companies.FirstOrDefault()?.Code ?? "";
+      });
+      await LoadAsync();
+    }
+    if (_rows is { } rows && _table is not null)
+    {
+      _rows = null;
+      await _table.SetDataAsync(rows);
+    }
+  }
+
+  private async Task LoadAsync()
+  {
+    await RunAsync(async () =>
+    {
+      var list = await Api.ListBomsAsync(string.IsNullOrWhiteSpace(_itemFilter) ? null : _itemFilter, string.IsNullOrEmpty(_status) ? null : _status);
+      _count = list.Count;
+      _rows = [.. list.Select(b => (object)new
+      {
+        id = b.Id.ToString(CultureInfo.InvariantCulture), item = b.ItemCode, itemname = Name(b.NameEn, b.NameAr), name = b.Name, batch = $"{Qty(b.BatchQuantity)} {b.UnitCode}",
+        components = b.Components.ToString(CultureInfo.InvariantCulture), status = StatusText(b.Status), created = b.CreatedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+      })];
+    });
+  }
+
+  private Task SearchAsync() => LoadAsync();
+
+  private async Task OpenAsync(string id)
+  {
+    _cost = null;
+    if (!int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)) return;
+    (_form, _rejecting, _copying) = (null, false, false);
+    await RunAsync(async () => _bom = await Api.GetBomAsync(number));
+  }
+
+  private async Task CostAsync()
+  {
+    if (_bom is not { } b || _company.Length == 0) return;
+    await RunAsync(async () => _cost = await Api.GetBomCostAsync(b.Id, _company));
+  }
+
+  private async Task LoadItemsAsync() => _items = [.. await Api.ListItemsAsync(null, true)];
+
+  private async Task NewBomAsync()
+  {
+    _bom = null;
+    (_rejecting, _copying) = (false, false);
+    await RunAsync(async () =>
+    {
+      await LoadItemsAsync();
+      _form = new BomForm();
+    });
+  }
+
+  private async Task EditBomAsync()
+  {
+    if (_bom is not { } b) return;
+    await RunAsync(async () =>
+    {
+      await LoadItemsAsync();
+      _form = new BomForm
+      {
+        Id = b.Id, Version = b.Version, ItemCode = b.ItemCode, Name = b.Name, BatchQuantity = b.BatchQuantity,
+        Components = [.. b.Components.Select(c => new ComponentForm { ItemCode = c.ItemCode, Quantity = c.Quantity, ScrapPercent = c.ScrapPercent })],
+        Operations = [.. b.Operations.Select(o => new OperationForm { Name = o.Name, Minutes = o.Minutes, RatePerHour = o.RatePerHour })]
+      };
+    });
+  }
+
+  private void EditBom() => _ = EditBomAsync();
+
+  private async Task SaveAsync()
+  {
+    if (_form is not { } f) return;
+    var input = new BomInput
+    {
+      ItemCode = f.ItemCode, Name = f.Name, BatchQuantity = f.BatchQuantity,
+      Components = [.. f.Components.Where(c => c.ItemCode.Length > 0).Select(c => new BomComponentInput { ItemCode = c.ItemCode, Quantity = c.Quantity, ScrapPercent = c.ScrapPercent ?? 0m })],
+      Operations = [.. f.Operations.Select(o => new BomOperationInput { Name = o.Name, Minutes = o.Minutes, RatePerHour = o.RatePerHour })]
+    };
+    var saved = await RunAsync(async () =>
+    {
+      _bom = f.Id is { } id
+        ? await Api.UpdateBomAsync(id, new BomEdit { Version = f.Version, Input = input })
+        : await Api.CreateBomAsync(new NewBom { Input = input });
+      _cost = null;
+      await MudTail.ToastAsync(L["Saved."], "success");
+      _form = null;
+    });
+    if (saved) await LoadAsync();
+  }
+
+  private async Task MoveAsync(Func<Task<BomDto>> move)
+  {
+    var moved = await RunAsync(async () =>
+    {
+      _bom = await move();
+      _cost = null;
+      _rejecting = false;
+      await MudTail.ToastAsync(L["Saved."], "success");
+    });
+    if (moved) await LoadAsync();
+  }
+
+  private Task RejectAsync() =>
+    _bom is { } b ? MoveAsync(() => Api.RejectBomAsync(b.Id, new RejectBody { Version = b.Version, Reason = _reason })) : Task.CompletedTask;
+
+  private void StartCopy()
+  {
+    if (_bom is not { } b) return;
+    (_copyName, _copying) = ($"{b.Name} copy", true);
+  }
+
+  private async Task CopyAsync()
+  {
+    if (_bom is not { } b) return;
+    var done = await RunAsync(async () =>
+    {
+      _bom = await Api.CopyBomAsync(b.Id, new CopyBody { Name = _copyName });
+      _cost = null;
+      _copying = false;
+      await MudTail.ToastAsync(L["Saved."], "success");
+    });
+    if (done) await LoadAsync();
+  }
+
+  private async Task DeleteAsync()
+  {
+    if (_bom is not { } b) return;
+    var deleted = await RunAsync(async () =>
+    {
+      await Api.DeleteBomAsync(b.Id);
+      _bom = null;
+      await MudTail.ToastAsync(L["Deleted."], "success");
+    });
+    if (deleted) await LoadAsync();
+  }
+}

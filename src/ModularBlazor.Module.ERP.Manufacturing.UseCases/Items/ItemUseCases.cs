@@ -37,3 +37,32 @@ public sealed class ListItemsHandler(IReadRepository<ItemCopy> items) : IQueryHa
     public async ValueTask<Result<IReadOnlyList<ItemDto>>> Handle(ListItemsQuery query, CancellationToken ct) =>
         Result<IReadOnlyList<ItemDto>>.Success([.. (await items.ListAsync(new ItemCopiesSpec(query.Search, query.UsableOnly, Limit), ct)).Select(ItemDto.From)]);
 }
+
+/// <summary>What this module reads of <c>erp-inventory.stock-posted.v1</c>: the document's date and its moves.</summary>
+public sealed record StockMoved(string ItemCode, decimal Quantity, decimal Value);
+
+public sealed record StockPosted(string CompanyCode, DateOnly Date, string? Reverses, IReadOnlyList<StockMoved> Moves);
+
+/// <summary>
+/// Keeps the last cost of each item a document moved: its value over its quantity. A reversal is skipped (it only undoes a document). The platform saves with the inbox row, so the handler
+/// never saves. When a document moves an item twice the later move counts.
+/// </summary>
+public sealed class StockPostedHandler(IRepository<ItemCostCopy> costs) : IIntegrationEventHandler
+{
+    public async Task HandleAsync(IntegrationEnvelope envelope, CancellationToken ct)
+    {
+        var e = envelope.DataAs<StockPosted>();
+        if (!string.IsNullOrWhiteSpace(e.Reverses)) return;
+        var company = Rules.ItemCode(e.CompanyCode);
+        if (company.Length == 0) return;
+        var last = new Dictionary<string, decimal>();
+        foreach (var move in e.Moves ?? [])
+            if (ItemCostCopy.CostOf(move.Quantity, move.Value) is { } cost) last[Rules.ItemCode(move.ItemCode)] = cost;
+        foreach (var (item, cost) in last)
+        {
+            if (item.Length == 0) continue;
+            if (await costs.FirstOrDefaultAsync(new ItemCostByCodeSpec(company, item), ct) is { } copy) copy.Apply(cost, e.Date);
+            else await costs.AddAsync(ItemCostCopy.Create(company, item, cost, e.Date), ct);
+        }
+    }
+}
