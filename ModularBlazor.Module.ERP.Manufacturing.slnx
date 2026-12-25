@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ModularBlazor.Module.ERP.Manufacturing.Core/ModularBlazor.Module.ERP.Manufacturing.Core.csproj" />
+    <Project Path="src/ModularBlazor.Module.ERP.Manufacturing.UseCases/ModularBlazor.Module.ERP.Manufacturing.UseCases.csproj" />
+    <Project Path="src/ModularBlazor.Module.ERP.Manufacturing.Infrastructure/ModularBlazor.Module.ERP.Manufacturing.Infrastructure.csproj" />
+    <Project Path="src/ModularBlazor.Module.ERP.Manufacturing.Web/ModularBlazor.Module.ERP.Manufacturing.Web.csproj" />
+    <Project Path="src/ModularBlazor.Module.ERP.Manufacturing.Client/ModularBlazor.Module.ERP.Manufacturing.Client.csproj" />
+    <Project Path="src/ModularBlazor.Module.ERP.Manufacturing.Admin/ModularBlazor.Module.ERP.Manufacturing.Admin.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ModularBlazor.Module.ERP.Manufacturing.UnitTests/ModularBlazor.Module.ERP.Manufacturing.UnitTests.csproj" />
+    <Project Path="tests/ModularBlazor.Module.ERP.Manufacturing.IntegrationTests/ModularBlazor.Module.ERP.Manufacturing.IntegrationTests.csproj" />
+    <Project Path="tests/ModularBlazor.Module.ERP.Manufacturing.Admin.Tests/ModularBlazor.Module.ERP.Manufacturing.Admin.Tests.csproj" />
+  </Folder>
+</Solution>

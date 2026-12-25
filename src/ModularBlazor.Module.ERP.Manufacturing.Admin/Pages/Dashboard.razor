@@ -1,0 +1,89 @@
+@page "/erp-manufacturing/dashboard"
+@inherits ManufacturingPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* The owner dashboard. M0 has no figures yet: the company header and an empty state. The header is MudTail's PageHeader; the company picker, the cards and the empty-state text are plain markup (MudTail has no form or card components yet). *@
+
+<PageHeader Title="@L["Dashboard"]" />
+
+<div class="mud-container rp-page">
+  <header class="rp-header">
+    <label class="rp-field">@L["Company"]
+      <select id="rp-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 rp-error" role="alert">@Error</p>
+  }
+
+  @if (_dashboard is { } d)
+  {
+    <section class="mud-paper mud-elevation-2 rp-card" id="rp-company-card">
+      <h2 class="mud-typography mud-typography-h6" id="rp-company-name">@Name(d.NameEn, d.NameAr)</h2>
+      <dl class="rp-facts">
+        <div><dt>@L["Company"]</dt><dd id="rp-company-code">@d.CompanyCode</dd></div>
+        <div><dt>@L["Currency"]</dt><dd id="rp-currency">@d.BaseCurrency</dd></div>
+        <div><dt>@L["Generated at"]</dt><dd id="rp-generated" dir="ltr">@d.GeneratedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) UTC</dd></div>
+      </dl>
+    </section>
+
+    @if (d.Tiles.Count == 0)
+    {
+      <section class="mud-paper mud-elevation-2 rp-card" id="rp-empty">
+        <h2 class="mud-typography mud-typography-h6">@L["No manufacturing yet"]</h2>
+        <p class="mud-typography mud-typography-body2 rp-muted">@L["Bills of materials and work orders arrive in the next slices. Nothing is recorded here yet."]</p>
+      </section>
+    }
+    else
+    {
+      <div class="rp-tiles" id="rp-tiles">
+        @foreach (var tile in d.Tiles)
+        {
+          <section class="mud-paper mud-elevation-2 rp-card">
+            <h3 class="mud-typography mud-typography-subtitle2">@Name(tile.TitleEn, tile.TitleAr)</h3>
+            <p class="mud-typography mud-typography-h5">@tile.Value</p>
+          </section>
+        }
+      </div>
+    }
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private List<Company> _companies = [];
+  private string _company = "";
+  private DashboardDto? _dashboard;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadAsync();
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length == 0) return;
+    await RunAsync(async () => _dashboard = await Api.GetDashboardAsync(_company));
+  }
+}

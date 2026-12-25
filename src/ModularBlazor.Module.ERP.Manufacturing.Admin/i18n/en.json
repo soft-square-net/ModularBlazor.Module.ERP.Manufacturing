@@ -1,0 +1,15 @@
+{
+  "Manufacturing": "Manufacturing",
+  "Dashboard": "Dashboard",
+  "Company": "Company",
+  "Currency": "Currency",
+  "Generated at": "Generated at",
+  "No manufacturing yet": "No manufacturing yet",
+  "Bills of materials and work orders arrive in the next slices. Nothing is recorded here yet.": "Bills of materials and work orders arrive in the next slices. Nothing is recorded here yet.",
+  "400: no tenant. Manufacturing belongs to a tenant: sign in to one (your organisation) to use it.": "400: no tenant. Manufacturing belongs to a tenant: sign in to one (your organisation) to use it.",
+  "401: the gateway did not accept the access token. Sign in again.": "401: the gateway did not accept the access token. Sign in again.",
+  "your account lacks the permission for this (erp-manufacturing.* in this tenant).": "your account lacks the permission for this (erp-manufacturing.* in this tenant).",
+  "not found.": "not found.",
+  "someone changed it meanwhile. Reload and try again.": "someone changed it meanwhile. Reload and try again.",
+  "The gateway is not reachable ({0}).": "The gateway is not reachable ({0})."
+}
