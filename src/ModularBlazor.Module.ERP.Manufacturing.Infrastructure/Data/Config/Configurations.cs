@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using ModularBlazor.Module.ERP.Manufacturing.Core;
 using ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate;
+using ModularBlazor.Module.ERP.Manufacturing.Core.WarehouseAggregate;
+using ModularBlazor.Module.ERP.Manufacturing.Core.WorkOrderAggregate;
 using ModularBlazor.Module.ERP.Manufacturing.Core.ItemAggregate;
 using ModularBlazor.Module.ERP.Manufacturing.Core.CompanyAggregate;
 
@@ -86,5 +88,71 @@ public sealed class BomConfiguration : IEntityTypeConfiguration<Bom>
         });
         bom.Navigation(b => b.Components).UsePropertyAccessMode(PropertyAccessMode.Field);
         bom.Navigation(b => b.Operations).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+public sealed class WarehouseCopyConfiguration : IEntityTypeConfiguration<WarehouseCopy>
+{
+    public void Configure(EntityTypeBuilder<WarehouseCopy> warehouse)
+    {
+        warehouse.ToTable("warehouses");
+        warehouse.Property(w => w.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        warehouse.Property(w => w.Code).HasMaxLength(Rules.CodeMaxLength);
+        warehouse.Property(w => w.NameEn).HasMaxLength(Rules.NameMaxLength);
+        warehouse.Property(w => w.NameAr).HasMaxLength(Rules.NameMaxLength);
+        warehouse.HasIndex(w => new { w.TenantId, w.CompanyCode, w.Code }).IsUnique();
+    }
+}
+
+public sealed class WorkOrderCounterConfiguration : IEntityTypeConfiguration<WorkOrderCounter>
+{
+    public void Configure(EntityTypeBuilder<WorkOrderCounter> counter)
+    {
+        counter.ToTable("work_order_counters");
+        counter.Property(c => c.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        counter.HasIndex(c => new { c.TenantId, c.CompanyCode, c.Year }).IsUnique();
+    }
+}
+
+public sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrder>
+{
+    public void Configure(EntityTypeBuilder<WorkOrder> order)
+    {
+        order.ToTable("work_orders");
+        order.Property(o => o.CompanyCode).HasMaxLength(Rules.CompanyCodeMaxLength);
+        order.Property(o => o.Number).HasMaxLength(30);
+        order.Property(o => o.ItemCode).HasMaxLength(Rules.ItemCodeMaxLength);
+        order.Property(o => o.Quantity).HasPrecision(18, 4);
+        order.Property(o => o.BomName).HasMaxLength(Rules.BomNameMaxLength);
+        order.Property(o => o.BomBatchQuantity).HasPrecision(18, 4);
+        order.Property(o => o.WarehouseCode).HasMaxLength(Rules.CodeMaxLength);
+        order.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
+        order.Property(o => o.CreatedBy).HasMaxLength(100);
+        order.Property(o => o.ReleasedBy).HasMaxLength(100);
+        order.Property(o => o.CancelledBy).HasMaxLength(100);
+        order.Property(o => o.CancelledReason).HasMaxLength(Rules.ReasonMaxLength);
+        order.Property(o => o.Version).IsConcurrencyToken();
+        order.HasIndex(o => new { o.TenantId, o.CompanyCode, o.Number }).IsUnique();
+        order.HasIndex(o => new { o.TenantId, o.CompanyCode, o.Status });
+        order.OwnsMany(o => o.Components, line =>
+        {
+            line.ToTable("work_order_components");
+            line.WithOwner().HasForeignKey("WorkOrderId");
+            line.HasKey(l => l.Id);
+            line.Property(l => l.ItemCode).HasMaxLength(Rules.ItemCodeMaxLength);
+            line.Property(l => l.Quantity).HasPrecision(18, 4);
+        });
+        order.OwnsMany(o => o.Operations, line =>
+        {
+            line.ToTable("work_order_operations");
+            line.WithOwner().HasForeignKey("WorkOrderId");
+            line.HasKey(l => l.Id);
+            line.Property(l => l.Name).HasMaxLength(Rules.OperationNameMaxLength);
+            line.Property(l => l.Minutes).HasPrecision(18, 4);
+            line.Property(l => l.RatePerHour).HasPrecision(18, 2);
+            line.Ignore(l => l.Cost);
+        });
+        order.Navigation(o => o.Components).UsePropertyAccessMode(PropertyAccessMode.Field);
+        order.Navigation(o => o.Operations).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

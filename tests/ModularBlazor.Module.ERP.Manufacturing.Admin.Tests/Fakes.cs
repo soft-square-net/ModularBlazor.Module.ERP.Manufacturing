@@ -43,6 +43,17 @@ public abstract class ManufacturingTestContext : BunitContext
 /// <summary>The module's API, answered from memory; every call is recorded.</summary>
 public sealed class FakeApi : HttpMessageHandler
 {
+    /// <summary>Order 9 as the API shows it: 250 books from bill V1, paper and ink, one operation; a draft shows a preview of the bill.</summary>
+    public static string Order(string status, int version) => $$"""
+        { "id": 9, "companyCode": "HQ", "number": "WO-2027-000001", "itemCode": "BOOK", "nameEn": "Book", "nameAr": "كتاب", "unitCode": "PCS", "quantity": 250, "bomId": 7, "bomName": "V1", "bomBatchQuantity": 100,
+          "warehouseCode": "MAIN", "warehouseNameEn": "Main", "warehouseNameAr": "الرئيسي", "plannedStart": "2027-03-20", "plannedEnd": "2027-03-25", "status": "{{status}}", "preview": {{(status == "draft" ? "true" : "false")}}, "currency": "EGP",
+          "components": [ { "lineNumber": 1, "itemCode": "PAPER", "nameEn": "Paper ream", "nameAr": "رزمة ورق", "unitCode": "PCS", "quantity": 525, "unitCost": 40, "cost": 21000 },
+                          { "lineNumber": 2, "itemCode": "INK", "nameEn": "Ink", "nameAr": "حبر", "unitCode": "L", "quantity": 6.25, "unitCost": null, "cost": null } ],
+          "operations": [ { "lineNumber": 1, "name": "Print", "minutes": 225, "ratePerHour": 120, "cost": 450 } ],
+          "materialsCost": 21000, "operationsCost": 450, "totalCost": 21450, "missingCosts": 1,
+          "createdAt": "2027-03-15T09:00:00+00:00", "createdBy": "ann", "releasedAt": null, "releasedBy": null, "cancelledAt": null, "cancelledBy": null, "cancelledReason": null, "version": {{version}} }
+        """;
+
     /// <summary>Bill 7 as the API shows it: PAPER with 5 percent scrap and INK, one operation.</summary>
     public static string Bom(string status, int version, bool canDecide) => $$"""
         { "id": 7, "itemCode": "BOOK", "nameEn": "Book", "nameAr": "كتاب", "unitCode": "PCS", "name": "V1", "status": "{{status}}", "isActive": {{(status == "approved" ? "true" : "false")}}, "batchQuantity": 100,
@@ -82,6 +93,14 @@ public sealed class FakeApi : HttpMessageHandler
               "operations": [ { "lineNumber": 1, "name": "Print", "minutes": 90, "ratePerHour": 120, "cost": 180 } ],
               "materialsCost": 8400, "operationsCost": 180, "totalCost": 8580, "unitCost": 85.8, "missingCosts": 1 }
             """,
+        ["/api/erp-manufacturing/orders/HQ"] = """
+            [ { "id": 9, "companyCode": "HQ", "number": "WO-2027-000001", "itemCode": "BOOK", "nameEn": "Book", "nameAr": "كتاب", "unitCode": "PCS", "quantity": 250, "status": "draft", "warehouseCode": "MAIN", "plannedStart": "2027-03-20", "plannedEnd": null } ]
+            """,
+        ["/api/erp-manufacturing/orders/warehouses/HQ"] = """
+            [ { "companyCode": "HQ", "code": "MAIN", "nameEn": "Main", "nameAr": "الرئيسي", "isActive": true },
+              { "companyCode": "HQ", "code": "ANNEX", "nameEn": "Annex", "nameAr": "الملحق", "isActive": true } ]
+            """,
+        ["/api/erp-manufacturing/orders/HQ/9"] = Order("draft", 3),
         ["/api/erp-manufacturing/dashboard/HQ"] = """
             { "companyCode": "HQ", "nameEn": "Nile Press", "nameAr": "دار النيل", "baseCurrency": "EGP", "generatedAt": "2027-03-15T09:00:00+00:00", "tiles": [] }
             """,

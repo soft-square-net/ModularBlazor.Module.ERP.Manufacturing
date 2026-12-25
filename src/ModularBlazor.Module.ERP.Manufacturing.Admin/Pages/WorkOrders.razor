@@ -1,0 +1,344 @@
+@page "/erp-manufacturing/orders"
+@inherits ManufacturingPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* Work orders of a company: a MudTail data table of the orders, a card for the chosen one (the lines, the planned cost, release and cancel) and a form to make or change a draft. The cards, the line tables and the forms use plain markup: MudTail has no card, grid or form components yet. *@
+
+<PageHeader Title="@L["Work orders"]" />
+
+<div class="mud-container rp-page">
+  <header class="rp-header">
+    <label class="rp-field">@L["Company"]
+      <select id="rp-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+    <form class="rp-toolbar" id="rp-filter" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+      <label class="rp-field">@L["Status"]
+        <select id="rp-f-status" class="mud-input-slot" @bind="_status">
+          <option value="">@L["All"]</option>
+          @foreach (var s in Statuses)
+          {
+            <option value="@s">@StatusText(s)</option>
+          }
+        </select>
+      </label>
+      <button type="submit" id="rp-f-go" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" disabled="@(Busy || _company.Length == 0)">@L["Search"]</button>
+      <button type="button" id="rp-new" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="NewOrderAsync" disabled="@(Busy || _company.Length == 0)">@L["New work order"]</button>
+    </form>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 rp-error" role="alert">@Error</p>
+  }
+
+  <section class="mud-paper mud-elevation-2 rp-card" id="rp-orders-card">
+    <MudTailDataTable @ref="_table" Columns="Columns" OnRowClick="OpenAsync" EmptyText="@L["No work orders."]" />
+    <div class="rp-toolbar"><span class="rp-muted" id="rp-count">@L["{0} work orders", _count]</span></div>
+  </section>
+
+  @if (_order is { } order && _form is null)
+  {
+    <section class="mud-paper mud-elevation-2 rp-card" id="rp-order-card">
+      <h2 class="mud-typography mud-typography-h6"><span id="rp-order-number">@order.Number</span> - @order.ItemCode - @Name(order.NameEn, order.NameAr) - <span id="rp-order-status">@StatusText(order.Status)</span></h2>
+      <dl class="rp-facts">
+        <div><dt>@L["Quantity"]</dt><dd><bdi dir="ltr" id="rp-order-quantity">@Qty(order.Quantity) @order.UnitCode</bdi></dd></div>
+        <div><dt>@L["Bill of materials"]</dt><dd id="rp-order-bom">@order.BomName</dd></div>
+        <div><dt>@L["Warehouse"]</dt><dd id="rp-order-warehouse">@($"{order.WarehouseCode} - {Name(order.WarehouseNameEn, order.WarehouseNameAr)}")</dd></div>
+        <div><dt>@L["Start"]</dt><dd><bdi dir="ltr">@order.PlannedStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</bdi></dd></div>
+        @if (order.PlannedEnd is { } end) { <div><dt>@L["End"]</dt><dd><bdi dir="ltr">@end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</bdi></dd></div> }
+        <div><dt>@L["Written by"]</dt><dd>@(order.CreatedBy ?? "-")</dd></div>
+        @if (order.ReleasedBy is { } releaser) { <div><dt>@L["Released by"]</dt><dd>@releaser</dd></div> }
+        @if (order.CancelledBy is { } canceller) { <div><dt>@L["Cancelled by"]</dt><dd>@canceller</dd></div> }
+        @if (order.CancelledReason is { } why) { <div><dt>@L["Reason"]</dt><dd id="rp-order-reason">@why</dd></div> }
+      </dl>
+      @if (order.Preview) { <p class="mud-typography mud-typography-body2 rp-muted" id="rp-order-preview">@L["These lines are the bill scaled to the quantity. They are copied onto the order when it is released."]</p> }
+      <h3 class="mud-typography mud-typography-subtitle1">@L["Components"]</h3>
+      <div class="rp-scroll">
+        <table class="rp-table" id="rp-order-components">
+          <thead>
+            <tr><th>@L["Item"]</th><th class="rp-num">@L["Quantity"]</th><th>@L["Unit"]</th><th class="rp-num">@L["Last cost"]</th><th class="rp-num">@L["Cost"]</th></tr>
+          </thead>
+          <tbody>
+            @foreach (var c in order.Components)
+            {
+              <tr data-item="@c.ItemCode">
+                <td>@($"{c.ItemCode} - {Name(c.NameEn, c.NameAr)}")</td>
+                <td class="rp-num"><bdi dir="ltr">@Qty(c.Quantity)</bdi></td>
+                <td>@c.UnitCode</td>
+                <td class="rp-num"><bdi dir="ltr">@(c.UnitCost is { } u ? Money(u) : "-")</bdi></td>
+                <td class="rp-num"><bdi dir="ltr">@(c.Cost is { } x ? Money(x) : "-")</bdi></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (order.Operations.Count > 0)
+      {
+        <h3 class="mud-typography mud-typography-subtitle1">@L["Operations"]</h3>
+        <div class="rp-scroll">
+          <table class="rp-table" id="rp-order-operations">
+            <thead>
+              <tr><th>@L["Operation"]</th><th class="rp-num">@L["Minutes"]</th><th class="rp-num">@L["Rate per hour"]</th><th class="rp-num">@L["Cost"]</th></tr>
+            </thead>
+            <tbody>
+              @foreach (var o in order.Operations)
+              {
+                <tr>
+                  <td>@o.Name</td>
+                  <td class="rp-num"><bdi dir="ltr">@Qty(o.Minutes)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(o.RatePerHour)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(o.Cost)</bdi></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      <dl class="rp-facts">
+        <div><dt>@L["Materials"]</dt><dd><bdi dir="ltr" id="rp-order-materials">@Money(order.MaterialsCost) @order.Currency</bdi></dd></div>
+        <div><dt>@L["Operations"]</dt><dd><bdi dir="ltr" id="rp-order-operations-cost">@Money(order.OperationsCost) @order.Currency</bdi></dd></div>
+        <div><dt>@L["Planned cost"]</dt><dd><bdi dir="ltr" id="rp-order-total">@Money(order.TotalCost) @order.Currency</bdi></dd></div>
+      </dl>
+      @if (order.MissingCosts > 0) { <p class="rp-error" id="rp-order-missing">@L["{0} components have no cost yet; the total is more than shown.", order.MissingCosts]</p> }
+      <div class="rp-row-actions">
+        @if (order.Status == "draft")
+        {
+          <button type="button" id="rp-edit" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="EditOrder" disabled="@Busy">@L["Edit"]</button>
+          <button type="button" id="rp-release" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="() => MoveAsync(() => Api.ReleaseOrderAsync(_company, order.Id, new OrderVersionBody { Version = order.Version }))" disabled="@Busy">@L["Release"]</button>
+          <button type="button" id="rp-delete" class="mud-button-root mud-button-text mud-button-error mud-button-medium" @onclick="DeleteAsync" disabled="@Busy">@L["Delete"]</button>
+        }
+        @if (order.Status is "draft" or "released")
+        {
+          <button type="button" id="rp-cancel" class="mud-button-root mud-button-outlined mud-button-error mud-button-medium" @onclick="() => _cancelling = true" disabled="@Busy">@L["Cancel the order"]</button>
+        }
+      </div>
+      @if (_cancelling)
+      {
+        <form class="rp-form" id="rp-cancel-form" @onsubmit="CancelAsync" @onsubmit:preventDefault>
+          <label class="rp-field">@L["Reason"]<input id="rp-cancel-reason" class="mud-input-slot" dir="auto" required maxlength="500" @bind="_reason" /></label>
+          <div class="rp-row-actions">
+            <button type="submit" id="rp-cancel-go" class="mud-button-root mud-button-filled mud-button-error mud-button-medium" disabled="@Busy">@L["Cancel the order"]</button>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _cancelling = false">@L["Back"]</button>
+          </div>
+        </form>
+      }
+    </section>
+  }
+
+  @if (_form is { } f)
+  {
+    <section class="mud-paper mud-elevation-2 rp-card" id="rp-order-form-card">
+      <h2 class="mud-typography mud-typography-h6">@(f.Id is null ? L["New work order"] : L["Edit work order"])</h2>
+      <form id="rp-order-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <div class="rp-form">
+          <label class="rp-field">@L["Bill of materials"]
+            <select id="rp-o-bom" class="mud-input-slot" required disabled="@(f.Id is not null)" value="@f.BomId" @onchange="e => f.BomId = int.TryParse(e.Value?.ToString(), out var b) ? b : 0">
+              <option value="0">@L["Choose a bill"]</option>
+              @foreach (var b in _boms.Where(b => f.Id is null || b.ItemCode == f.ItemCode))
+              {
+                <option value="@b.Id" selected="@(b.Id == f.BomId)">@($"{b.ItemCode} - {Name(b.NameEn, b.NameAr)} - {b.Name}")</option>
+              }
+            </select>
+          </label>
+          <label class="rp-field">@L["Quantity"]<input id="rp-o-quantity" type="number" step="0.0001" min="0.0001" class="mud-input-slot" dir="ltr" required @bind="f.Quantity" /></label>
+          <label class="rp-field">@L["Warehouse"]
+            <select id="rp-o-warehouse" class="mud-input-slot" required @bind="f.WarehouseCode">
+              <option value="">@L["Choose a warehouse"]</option>
+              @foreach (var w in _warehouses)
+              {
+                <option value="@w.Code">@($"{w.Code} - {Name(w.NameEn, w.NameAr)}")</option>
+              }
+            </select>
+          </label>
+          <label class="rp-field">@L["Start"]<input id="rp-o-start" type="date" class="mud-input-slot" dir="ltr" required @bind="f.Start" /></label>
+          <label class="rp-field">@L["End"]<input id="rp-o-end" type="date" class="mud-input-slot" dir="ltr" @bind="f.End" /></label>
+        </div>
+        <div class="rp-row-actions">
+          <button type="submit" id="rp-o-save" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Save"]</button>
+          <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _form = null">@L["Cancel"]</button>
+        </div>
+      </form>
+    </section>
+  }
+</div>
+
+@code {
+  private static readonly string[] Statuses = ["draft", "released", "in-progress", "completed", "cancelled"];
+
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private sealed class OrderForm
+  {
+    public int? Id { get; set; }
+    public int Version { get; set; }
+    public string ItemCode { get; set; } = "";
+    public int BomId { get; set; }
+    public decimal Quantity { get; set; } = 1m;
+    public string WarehouseCode { get; set; } = "";
+    public DateOnly Start { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+    public DateOnly? End { get; set; }
+  }
+
+  private List<Company> _companies = [];
+  private string _company = "";
+  private string _status = "";
+  private int _count;
+  private List<BomSummaryDto> _boms = [];
+  private List<WarehouseDto> _warehouses = [];
+  private WorkOrderDto? _order;
+  private OrderForm? _form;
+  private bool _cancelling;
+  private string _reason = "";
+  private MudTailDataTable? _table;
+  private List<object>? _rows;
+
+  private IReadOnlyList<object> Columns =>
+  [
+    new { key = "number", title = L["Number"].Value, width = "170px" },
+    new { key = "item", title = L["Item"].Value, width = "140px" },
+    new { key = "itemname", title = L["Name"].Value },
+    new { key = "quantity", title = L["Quantity"].Value, width = "140px" },
+    new { key = "start", title = L["Start"].Value, width = "120px" },
+    new { key = "status", title = L["Status"].Value, width = "120px" },
+  ];
+
+  private string StatusText(string status) => status switch
+  {
+    "released" => L["Released"].Value,
+    "in-progress" => L["In progress"].Value,
+    "completed" => L["Completed"].Value,
+    "cancelled" => L["Cancelled"].Value,
+    _ => L["Draft"].Value
+  };
+
+  private static string Money(decimal amount) => amount.ToString("N2", CultureInfo.InvariantCulture);
+  private static string Qty(decimal amount) => amount.ToString("0.####", CultureInfo.InvariantCulture);
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender)
+    {
+      await RunAsync(async () =>
+      {
+        _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+        _company = _companies.FirstOrDefault()?.Code ?? "";
+      });
+      await LoadAsync();
+    }
+    if (_rows is { } rows && _table is not null)
+    {
+      _rows = null;
+      await _table.SetDataAsync(rows);
+    }
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length == 0) return;
+    await RunAsync(async () =>
+    {
+      var list = await Api.ListOrdersAsync(_company, string.IsNullOrEmpty(_status) ? null : _status, null);
+      _count = list.Count;
+      _rows = [.. list.Select(o => (object)new
+      {
+        id = o.Id.ToString(CultureInfo.InvariantCulture), number = o.Number, item = o.ItemCode, itemname = Name(o.NameEn, o.NameAr), quantity = $"{Qty(o.Quantity)} {o.UnitCode}",
+        start = o.PlannedStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), status = StatusText(o.Status),
+      })];
+    });
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_order, _form, _cancelling) = (null, null, false);
+    await LoadAsync();
+  }
+
+  private Task SearchAsync() => LoadAsync();
+
+  private async Task OpenAsync(string id)
+  {
+    if (!int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)) return;
+    (_form, _cancelling) = (null, false);
+    await RunAsync(async () => _order = await Api.GetOrderAsync(_company, number));
+  }
+
+  private async Task LoadPickersAsync()
+  {
+    _boms = [.. await Api.ListBomsAsync(null, "approved")];
+    _warehouses = [.. await Api.ListWarehousesAsync(_company, true)];
+  }
+
+  private async Task NewOrderAsync()
+  {
+    _order = null;
+    _cancelling = false;
+    await RunAsync(async () =>
+    {
+      await LoadPickersAsync();
+      _form = new OrderForm { WarehouseCode = _warehouses.Count == 1 ? _warehouses[0].Code : "" };
+    });
+  }
+
+  private async Task EditOrderAsync()
+  {
+    if (_order is not { } o) return;
+    await RunAsync(async () =>
+    {
+      await LoadPickersAsync();
+      _form = new OrderForm
+      {
+        Id = o.Id, Version = o.Version, ItemCode = o.ItemCode, BomId = o.BomId, Quantity = o.Quantity, WarehouseCode = o.WarehouseCode, Start = o.PlannedStart, End = o.PlannedEnd
+      };
+    });
+  }
+
+  private void EditOrder() => _ = EditOrderAsync();
+
+  private async Task SaveAsync()
+  {
+    if (_form is not { } f) return;
+    var input = new WorkOrderInput { BomId = f.BomId, Quantity = f.Quantity, WarehouseCode = f.WarehouseCode, PlannedStart = f.Start, PlannedEnd = f.End };
+    var saved = await RunAsync(async () =>
+    {
+      _order = f.Id is { } id
+        ? await Api.UpdateOrderAsync(_company, id, new OrderEdit { Version = f.Version, Input = input })
+        : await Api.CreateOrderAsync(_company, new NewOrder { Input = input });
+      await MudTail.ToastAsync(L["Saved."], "success");
+      _form = null;
+    });
+    if (saved) await LoadAsync();
+  }
+
+  private async Task MoveAsync(Func<Task<WorkOrderDto>> move)
+  {
+    var moved = await RunAsync(async () =>
+    {
+      _order = await move();
+      _cancelling = false;
+      await MudTail.ToastAsync(L["Saved."], "success");
+    });
+    if (moved) await LoadAsync();
+  }
+
+  private Task CancelAsync() =>
+    _order is { } o ? MoveAsync(() => Api.CancelOrderAsync(_company, o.Id, new CancelBody { Version = o.Version, Reason = _reason })) : Task.CompletedTask;
+
+  private async Task DeleteAsync()
+  {
+    if (_order is not { } o) return;
+    var deleted = await RunAsync(async () =>
+    {
+      await Api.DeleteOrderAsync(_company, o.Id);
+      _order = null;
+      await MudTail.ToastAsync(L["Deleted."], "success");
+    });
+    if (deleted) await LoadAsync();
+  }
+}

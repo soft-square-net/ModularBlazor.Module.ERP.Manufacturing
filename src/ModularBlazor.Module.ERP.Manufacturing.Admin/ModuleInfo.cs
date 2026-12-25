@@ -11,3 +11,4 @@ using soft.square.net.ModularBlazor.Abstractions.Shell;
 [assembly: MenuGroup("manufacturing", "Manufacturing", Icon = "chart-bar", Order = 59)]
 [assembly: MenuLink("erp-manufacturing-dashboard", "Dashboard", "erp-manufacturing/dashboard", Parent = "manufacturing", Order = 0)]
 [assembly: MenuLink("erp-manufacturing-boms", "Bills of materials", "erp-manufacturing/boms", Parent = "manufacturing", Order = 1)]
+[assembly: MenuLink("erp-manufacturing-orders", "Work orders", "erp-manufacturing/orders", Parent = "manufacturing", Order = 2)]

@@ -32,6 +32,7 @@
     <!-- The page's source, to check that every text it asks for is translated. -->
     <None Include="..\..\src\ModularBlazor.Module.ERP.Manufacturing.Admin\Pages\Dashboard.razor" Link="Dashboard.razor" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\ModularBlazor.Module.ERP.Manufacturing.Admin\Pages\Boms.razor" Link="Boms.razor" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\ModularBlazor.Module.ERP.Manufacturing.Admin\Pages\WorkOrders.razor" Link="WorkOrders.razor" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

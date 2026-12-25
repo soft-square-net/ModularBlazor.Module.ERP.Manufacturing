@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
 using ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate;
+using ModularBlazor.Module.ERP.Manufacturing.Core.WarehouseAggregate;
+using ModularBlazor.Module.ERP.Manufacturing.Core.WorkOrderAggregate;
 using ModularBlazor.Module.ERP.Manufacturing.Core.ItemAggregate;
 using ModularBlazor.Module.ERP.Manufacturing.Core.CompanyAggregate;
 
@@ -24,6 +26,9 @@ public sealed class ManufacturingDbContext(DbContextOptions<ManufacturingDbConte
     public DbSet<ItemCopy> Items => Set<ItemCopy>();
     public DbSet<ItemCostCopy> ItemCosts => Set<ItemCostCopy>();
     public DbSet<Bom> Boms => Set<Bom>();
+    public DbSet<WarehouseCopy> Warehouses => Set<WarehouseCopy>();
+    public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
+    public DbSet<WorkOrderCounter> WorkOrderCounters => Set<WorkOrderCounter>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

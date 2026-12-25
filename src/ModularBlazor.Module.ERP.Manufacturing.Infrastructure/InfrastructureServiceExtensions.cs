@@ -17,6 +17,8 @@ public static class InfrastructureServiceExtensions
     {
         services.AddTenantDbContext<ManufacturingDbContext>();
         services.AddIntegrationEvents<ManufacturingDbContext>(o => o.Source = "erp-manufacturing");
+        services.AddScoped<ITransactions, Transactions>();
+        services.AddScoped<IWorkOrderNumbers, WorkOrderNumbers>();
         services.AddHttpContextAccessor();
         services.AddHttpClient<ICompanyLookup, MasterDataCompanyLookup>();
         return services;
