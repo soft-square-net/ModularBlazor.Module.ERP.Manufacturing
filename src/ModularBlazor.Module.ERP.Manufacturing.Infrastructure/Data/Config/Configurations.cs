@@ -139,6 +139,18 @@ public sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrder>
         order.Ignore(o => o.HasPendingRequest);
         order.Ignore(o => o.UnitCost);
         order.Ignore(o => o.CoveredUnits);
+        order.Property(o => o.PlannedMaterials).HasPrecision(18, 2);
+        order.Property(o => o.LedgerStatus).HasConversion<string>().HasMaxLength(10).HasDefaultValue(LedgerStatus.None);
+        order.Property(o => o.LedgerEntry).HasMaxLength(50);
+        order.Property(o => o.LedgerCode).HasMaxLength(50);
+        order.Property(o => o.LedgerReason).HasMaxLength(500);
+        order.Ignore(o => o.PlannedOperations);
+        order.Ignore(o => o.ActualOperations);
+        order.Ignore(o => o.IssuedMaterials);
+        order.Ignore(o => o.ShareMade);
+        order.Ignore(o => o.MaterialsVariance);
+        order.Ignore(o => o.OperationsVariance);
+        order.Ignore(o => o.LedgerDate);
         order.HasIndex(o => new { o.TenantId, o.CompanyCode, o.Number }).IsUnique();
         order.HasIndex(o => new { o.TenantId, o.CompanyCode, o.Status });
         order.OwnsMany(o => o.Components, line =>
@@ -186,7 +198,9 @@ public sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrder>
             line.Property(l => l.Name).HasMaxLength(Rules.OperationNameMaxLength);
             line.Property(l => l.Minutes).HasPrecision(18, 4);
             line.Property(l => l.RatePerHour).HasPrecision(18, 2);
+            line.Property(l => l.ActualMinutes).HasPrecision(18, 4);
             line.Ignore(l => l.Cost);
+            line.Ignore(l => l.ActualCost);
         });
         order.Navigation(o => o.Components).UsePropertyAccessMode(PropertyAccessMode.Field);
         order.Navigation(o => o.Operations).UsePropertyAccessMode(PropertyAccessMode.Field);

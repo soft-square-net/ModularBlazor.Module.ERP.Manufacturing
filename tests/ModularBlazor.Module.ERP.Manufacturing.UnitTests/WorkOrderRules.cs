@@ -291,4 +291,104 @@ public sealed class WorkOrderRules
         Should.Throw<DomainException>(() => o.Complete("cy", Now)).Message.ShouldContain("finished goods received");
         Should.Throw<DomainException>(() => o.Cancel("changed our mind", "cy", Now)).Message.ShouldContain("nothing was issued");
     }
+
+    // ---- M4: time booked, variance and the completion entry ----
+
+    /// <summary>Released with a frozen plan for the materials of 700; paper 210 (630) and ink 2.5 (20) issued, 100 books received at <paramref name="receivedValue"/>, completed by Inventory.</summary>
+    private static WorkOrder Finished(decimal receivedValue = 830m, decimal? bookedMinutes = 100m)
+    {
+        var o = NewOrder(100);
+        o.Release(ApprovedBom(), "ann", Now, 700m);
+        var issue = o.RequestIssue([("PAPER", 210), ("INK", 2.5m)], "cy", Now);
+        o.Answer(issue.Number, true, "ISS-1", null, Moved(("PAPER", 210, 630m), ("INK", 2.5m, 20m)), Now);
+        if (bookedMinutes is { } minutes) o.BookTime([(1, minutes)]);
+        var receipt = o.RequestReceive(100, "cy", Now);
+        o.Answer(receipt.Number, true, "RCV-1", null, [new MoveAnswer("BOOK", "", 100, receivedValue)], Now);
+        return o;
+    }
+
+    [Fact]
+    public void MinutesWorkedAreBookedPerOperationAndCostedAtTheOrdersRate()
+    {
+        var o = Released();
+        var version = o.Version;
+
+        o.BookTime([(1, 100m)]);
+
+        o.Operations.Single().ActualMinutes.ShouldBe(100m);
+        (o.ActualOperations, o.PlannedOperations, o.Version).ShouldBe((200m, 180m, version + 1)); // 100 min at 120 an hour
+        Released().ActualOperations.ShouldBe(0m); // nothing typed in, nothing booked
+    }
+
+    [Fact]
+    public void TimeIsBookedOnlyOnAReleasedOrInProgressOrderForRealOperationsAndNotNegative()
+    {
+        Should.Throw<DomainException>(() => NewOrder().BookTime([(1, 5m)])).Message.ShouldContain("released or in-progress");
+        Should.Throw<DomainException>(() => Finished().BookTime([(1, 5m)])).Message.ShouldContain("released or in-progress");
+        Should.Throw<DomainException>(() => Released().BookTime([])).Message.ShouldContain("at least one");
+        Should.Throw<DomainException>(() => Released().BookTime([(9, 5m)])).Message.ShouldContain("no operation 9");
+        Should.Throw<DomainException>(() => Released().BookTime([(1, -1m)])).Message.ShouldContain("between 0 and 1,000,000");
+        Should.Throw<DomainException>(() => Released().BookTime([(1, 5m), (1, 6m)])).Message.ShouldContain("twice");
+    }
+
+    [Fact]
+    public void TheVarianceIsActualAgainstThePlanForWhatWasMadeAndPositiveCostsMore()
+    {
+        var o = Finished(); // plan: materials 700, operations 180; actual: materials 650, operations 200
+
+        (o.PlannedMaterials, o.IssuedMaterials, o.MaterialsVariance, o.OperationsVariance, o.ShareMade).ShouldBe((700m, 650m, -50m, 20m, 1m));
+    }
+
+    [Fact]
+    public void AnOrderClosedShortIsComparedWithTheShareMadeNotTheWholePlan()
+    {
+        var o = NewOrder(100);
+        o.Release(ApprovedBom(), "ann", Now, 700m);
+        var issue = o.RequestIssue([("PAPER", 105), ("INK", 1.25m)], "cy", Now);
+        o.Answer(issue.Number, true, "ISS-1", null, Moved(("PAPER", 105, 315m), ("INK", 1.25m, 10m)), Now);
+        var receipt = o.RequestReceive(50, "cy", Now);
+        o.Answer(receipt.Number, true, "RCV-1", null, [new MoveAnswer("BOOK", "", 50, 415m)], Now);
+        o.Complete("cy", Now);
+
+        (o.ShareMade, o.MaterialsVariance).ShouldBe((0.5m, -25m)); // 325 issued against half of 700
+    }
+
+    [Fact]
+    public void WithoutAFrozenPlanTheMaterialsVarianceIsUnknown() =>
+        Released().MaterialsVariance.ShouldBeNull();
+
+    [Fact]
+    public void TheCompletionEntryAbsorbsTheOperationsAndClosesWorkInProgressToTheVarianceAndBalances()
+    {
+        var lines = UseCases.Ledger.LedgerRequests.Lines(Finished()); // issued 650, received 830, operations 200
+
+        lines.Select(l => (l.Role, l.Amount)).ShouldBe([("work-in-progress", 180m), ("labour-absorbed", 200m), ("production-variance", 20m)]);
+        (lines[0].Amount + lines[2].Amount).ShouldBe(lines[1].Amount); // debits equal the credit
+    }
+
+    [Fact]
+    public void AnOrderThatCostWhatItWasBookedInAtHasNothingToBook()
+    {
+        var o = Finished(receivedValue: 650m, bookedMinutes: null);
+
+        UseCases.Ledger.LedgerRequests.Lines(o).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheCompletionEntryIsSentOnceAnAttemptAtATimeAndAnOldAnswerIsIgnored()
+    {
+        Should.Throw<DomainException>(() => Released().SendToLedger()).Message.ShouldContain("completed");
+        var o = Finished();
+
+        var first = o.SendToLedger();
+        Should.Throw<DomainException>(() => o.SendToLedger()).Message.ShouldContain("waiting");
+        o.LedgerRefused(first, "no-rule", "No posting rule for production-completion.").ShouldBeTrue();
+        (o.LedgerStatus, o.LedgerCode).ShouldBe((LedgerStatus.Rejected, "no-rule"));
+
+        var second = o.SendToLedger();
+        o.LedgerBooked(first, "JE-OLD").ShouldBeFalse();
+        o.LedgerBooked(second, "JE-1").ShouldBeTrue();
+        (first, second, o.LedgerStatus, o.LedgerEntry).ShouldBe((1, 2, LedgerStatus.Posted, "JE-1"));
+        Should.Throw<DomainException>(() => o.SendToLedger()).Message.ShouldContain("already");
+    }
 }

@@ -1,0 +1,176 @@
+@page "/erp-manufacturing/reports"
+@inherits ManufacturingPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* Cost variance of the orders completed in a period (planned against actual) and the trace of a batch or serial number; each can be downloaded as an Excel file. Plain tables below: MudTail has no table component for figures with totals rows. *@
+
+<PageHeader Title="@L["Production reports"]" />
+
+<div class="mud-container rp-page">
+  <header class="rp-header">
+    <label class="rp-field">@L["Company"]
+      <select id="rp-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 rp-error" role="alert">@Error</p>
+  }
+
+  <section class="mud-paper mud-elevation-2 rp-card" id="rp-variance-card">
+    <h2 class="mud-typography mud-typography-h6">@L["Cost variance"]</h2>
+    <p class="mud-typography mud-typography-body2 rp-muted">@L["Orders completed in the period: what was planned for the share made against what was issued and worked. A positive variance cost more than planned."]</p>
+    <form class="rp-toolbar" id="rp-period-form" @onsubmit="LoadVarianceAsync" @onsubmit:preventDefault>
+      <label class="rp-field">@L["From"]<input id="rp-from" type="date" class="mud-input-slot" dir="ltr" @bind="_from" /></label>
+      <label class="rp-field">@L["To"]<input id="rp-to" type="date" class="mud-input-slot" dir="ltr" @bind="_to" /></label>
+      <button type="submit" id="rp-show" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || _company.Length == 0)">@L["Show"]</button>
+    </form>
+    @if (_variance is { } v)
+    {
+      @if (v.Rows.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body2 rp-muted" id="rp-variance-empty">@L["No orders were completed in that period."]</p>
+      }
+      else
+      {
+        <div class="rp-scroll">
+          <table class="rp-table" id="rp-variance">
+            <thead>
+              <tr><th>@L["Order"]</th><th>@L["Item"]</th><th class="rp-num">@L["Made"]</th><th>@L["Completed"]</th><th class="rp-num">@L["Planned materials"]</th><th class="rp-num">@L["Actual materials"]</th>
+                <th class="rp-num">@L["Materials variance"]</th><th class="rp-num">@L["Planned operations"]</th><th class="rp-num">@L["Actual operations"]</th><th class="rp-num">@L["Operations variance"]</th>
+                <th class="rp-num">@L["Total variance"]</th><th class="rp-num">%</th></tr>
+            </thead>
+            <tbody>
+              @foreach (var r in v.Rows)
+              {
+                <tr data-order="@r.Number">
+                  <td><bdi dir="ltr">@r.Number</bdi></td>
+                  <td>@($"{r.ItemCode} - {Name(r.NameEn, r.NameAr)}")</td>
+                  <td class="rp-num"><bdi dir="ltr">@Qty(r.ReceivedQuantity) @r.UnitCode</bdi></td>
+                  <td><bdi dir="ltr">@r.CompletedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(r.PlannedMaterials)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(r.ActualMaterials)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(r.MaterialsVariance)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(r.PlannedOperations)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(r.ActualOperations)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(r.OperationsVariance)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Money(r.TotalVariance)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@(r.VariancePercent is { } p ? p.ToString("N2", CultureInfo.InvariantCulture) : "-")</bdi></td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr><th colspan="4">@L["Total"] (@v.Currency)</th><th class="rp-num"><bdi dir="ltr">@Money(v.PlannedMaterials)</bdi></th><th class="rp-num"><bdi dir="ltr">@Money(v.ActualMaterials)</bdi></th>
+                <th class="rp-num"><bdi dir="ltr">@Money(v.MaterialsVariance)</bdi></th><th class="rp-num"><bdi dir="ltr">@Money(v.PlannedOperations)</bdi></th><th class="rp-num"><bdi dir="ltr">@Money(v.ActualOperations)</bdi></th>
+                <th class="rp-num"><bdi dir="ltr">@Money(v.OperationsVariance)</bdi></th><th class="rp-num"><bdi dir="ltr" id="rp-variance-total">@Money(v.TotalVariance)</bdi></th><th></th></tr>
+            </tfoot>
+          </table>
+        </div>
+        @if (v.WithoutPlan > 0) { <p class="rp-error" id="rp-variance-noplan">@L["{0} orders were released before their items had a cost, so their materials have no plan.", v.WithoutPlan]</p> }
+        <ExportButton About="@($"variance-{v.CompanyCode}-{v.From}-{v.To}")" Export="@((client, arabic) => client.ExportVarianceAsync(v.CompanyCode, v.From, v.To, arabic))" />
+      }
+    }
+  </section>
+
+  <section class="mud-paper mud-elevation-2 rp-card" id="rp-trace-card">
+    <h2 class="mud-typography mud-typography-h6">@L["Batch trace"]</h2>
+    <p class="mud-typography mud-typography-body2 rp-muted">@L["Which order made a finished batch or serial number, from which component lots; and which orders used a component lot. An order's issue is shown as a whole: the trace is per order, not per unit."]</p>
+    <form class="rp-toolbar" id="rp-trace-form" @onsubmit="LoadTraceAsync" @onsubmit:preventDefault>
+      <label class="rp-field">@L["Item"]<input id="rp-trace-item" class="mud-input-slot" dir="ltr" required maxlength="50" @bind="_item" /></label>
+      <label class="rp-field">@L["Batch or serial number"]<input id="rp-trace-lot" class="mud-input-slot" dir="ltr" required maxlength="100" @bind="_lot" /></label>
+      <button type="submit" id="rp-trace-go" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || _company.Length == 0)">@L["Trace"]</button>
+    </form>
+    @if (_trace is { } t)
+    {
+      @if (t.Produced.Count == 0 && t.UsedIn.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body2 rp-muted" id="rp-trace-empty">@L["No order moved that lot."]</p>
+      }
+      else
+      {
+        @foreach (var (title, orders, id) in new[] { (L["Produced by"].Value, t.Produced, "rp-trace-produced"), (L["Used in"].Value, t.UsedIn, "rp-trace-used") })
+        {
+          @if (orders.Count > 0)
+          {
+            <h3 class="mud-typography mud-typography-subtitle1">@title</h3>
+            <div class="rp-scroll">
+              <table class="rp-table" id="@id">
+                <thead><tr><th>@L["Order"]</th><th>@L["Finished item"]</th><th>@L["Completed"]</th><th>@L["Type"]</th><th>@L["Item"]</th><th>@L["Lot"]</th><th class="rp-num">@L["Quantity"]</th><th class="rp-num">@L["Value"]</th></tr></thead>
+                <tbody>
+                  @foreach (var o in orders)
+                  {
+                    @foreach (var l in o.Made)
+                    {
+                      <tr data-order="@o.Number" data-kind="made"><td><bdi dir="ltr">@o.Number</bdi></td><td>@o.ItemCode</td><td><bdi dir="ltr">@(o.CompletedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-")</bdi></td><td>@L["Made"]</td>
+                        <td>@($"{l.ItemCode} - {Name(l.NameEn, l.NameAr)}")</td><td><bdi dir="ltr">@(l.Lot.Length == 0 ? "-" : l.Lot)</bdi></td><td class="rp-num"><bdi dir="ltr">@Qty(l.Quantity)</bdi></td><td class="rp-num"><bdi dir="ltr">@Money(l.Value)</bdi></td></tr>
+                    }
+                    @foreach (var l in o.Consumed)
+                    {
+                      <tr data-order="@o.Number" data-kind="used"><td><bdi dir="ltr">@o.Number</bdi></td><td>@o.ItemCode</td><td><bdi dir="ltr">@(o.CompletedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-")</bdi></td><td>@L["Used"]</td>
+                        <td>@($"{l.ItemCode} - {Name(l.NameEn, l.NameAr)}")</td><td><bdi dir="ltr">@(l.Lot.Length == 0 ? "-" : l.Lot)</bdi></td><td class="rp-num"><bdi dir="ltr">@Qty(l.Quantity)</bdi></td><td class="rp-num"><bdi dir="ltr">@Money(l.Value)</bdi></td></tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        }
+        <ExportButton About="@($"trace-{t.CompanyCode}-{t.ItemCode}-{t.Lot}")" Export="@((client, arabic) => client.ExportTraceAsync(t.CompanyCode, t.ItemCode, t.Lot, arabic))" />
+      }
+    }
+  </section>
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private List<Company> _companies = [];
+  private string _company = "";
+  private DateOnly _from = new(DateTime.Today.Year, 1, 1);
+  private DateOnly _to = DateOnly.FromDateTime(DateTime.Today);
+  private string _item = "";
+  private string _lot = "";
+  private VarianceReportDto? _variance;
+  private TraceDto? _trace;
+
+  private static string Money(decimal amount) => amount.ToString("N2", CultureInfo.InvariantCulture);
+  private static string Money(decimal? amount) => amount is { } a ? Money(a) : "-";
+  private static string Qty(decimal quantity) => quantity.ToString("0.####", CultureInfo.InvariantCulture);
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadVarianceAsync();
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_variance, _trace) = (null, null);
+    await LoadVarianceAsync();
+  }
+
+  private async Task LoadVarianceAsync()
+  {
+    if (_company.Length == 0) return;
+    await RunAsync(async () => _variance = await Api.GetVarianceAsync(_company, _from, _to));
+  }
+
+  private async Task LoadTraceAsync()
+  {
+    if (_company.Length == 0) return;
+    await RunAsync(async () => _trace = await Api.GetTraceAsync(_company, _item, _lot));
+  }
+}

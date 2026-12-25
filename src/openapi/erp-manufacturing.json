@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Manufacturing",
-    "description": "ERP manufacturing: bills of materials and work orders, stock moves through Inventory. M2: bills of materials and work orders, with company, item, item-cost and warehouse copies.",
-    "version": "0.3.0"
+    "description": "ERP manufacturing: bills of materials and work orders, stock moves through Inventory. M4: bills of materials, work orders, issue and receive through Inventory, costing and reports.",
+    "version": "0.5.0"
   },
   "servers": [
     {
@@ -898,6 +898,106 @@
         }
       }
     },
+    "/api/erp-manufacturing/orders/{company}/{id}/time": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_BookTime",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/orders/{company}/{id}/ledger": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_SendOrderToLedger",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/erp-manufacturing/orders/{company}/{id}/cancel": {
       "post": {
         "tags": [
@@ -941,6 +1041,206 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkOrderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/reports/{company}/variance": {
+      "get": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_GetVariance",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VarianceReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/reports/{company}/variance/export": {
+      "get": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_ExportVariance",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "arabic",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/reports/{company}/trace": {
+      "get": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_GetTrace",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lot",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/reports/{company}/trace/export": {
+      "get": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_ExportTrace",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lot",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "arabic",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDto"
                 }
               }
             }
@@ -1577,6 +1877,22 @@
           }
         }
       },
+      "ExportDto": {
+        "required": [
+          "fileName",
+          "content"
+        ],
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
       "IssueBody": {
         "required": [
           "version",
@@ -1678,6 +1994,23 @@
         "properties": {
           "input": {
             "$ref": "#/components/schemas/WorkOrderInput"
+          }
+        }
+      },
+      "OperationTime": {
+        "required": [
+          "lineNumber",
+          "minutes"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "minutes": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -1843,6 +2176,326 @@
           }
         }
       },
+      "TimeBody": {
+        "required": [
+          "version",
+          "lines"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationTime"
+            }
+          }
+        }
+      },
+      "TraceDto": {
+        "required": [
+          "companyCode",
+          "itemCode",
+          "nameEn",
+          "nameAr",
+          "lot",
+          "produced",
+          "usedIn"
+        ],
+        "type": "object",
+        "properties": {
+          "companyCode": {
+            "type": "string"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "lot": {
+            "type": "string"
+          },
+          "produced": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceOrderDto"
+            }
+          },
+          "usedIn": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceOrderDto"
+            }
+          }
+        }
+      },
+      "TraceLotDto": {
+        "required": [
+          "itemCode",
+          "nameEn",
+          "nameAr",
+          "lot",
+          "quantity",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "itemCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "lot": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "TraceOrderDto": {
+        "required": [
+          "number",
+          "itemCode",
+          "nameEn",
+          "nameAr",
+          "status",
+          "completedOn",
+          "made",
+          "consumed"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "completedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "made": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceLotDto"
+            }
+          },
+          "consumed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceLotDto"
+            }
+          }
+        }
+      },
+      "VarianceReportDto": {
+        "required": [
+          "companyCode",
+          "nameEn",
+          "nameAr",
+          "currency",
+          "from",
+          "to",
+          "rows",
+          "plannedMaterials",
+          "actualMaterials",
+          "materialsVariance",
+          "plannedOperations",
+          "actualOperations",
+          "operationsVariance",
+          "totalVariance",
+          "withoutPlan"
+        ],
+        "type": "object",
+        "properties": {
+          "companyCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VarianceRowDto"
+            }
+          },
+          "plannedMaterials": {
+            "type": "number",
+            "format": "double"
+          },
+          "actualMaterials": {
+            "type": "number",
+            "format": "double"
+          },
+          "materialsVariance": {
+            "type": "number",
+            "format": "double"
+          },
+          "plannedOperations": {
+            "type": "number",
+            "format": "double"
+          },
+          "actualOperations": {
+            "type": "number",
+            "format": "double"
+          },
+          "operationsVariance": {
+            "type": "number",
+            "format": "double"
+          },
+          "totalVariance": {
+            "type": "number",
+            "format": "double"
+          },
+          "withoutPlan": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "VarianceRowDto": {
+        "required": [
+          "number",
+          "itemCode",
+          "nameEn",
+          "nameAr",
+          "unitCode",
+          "quantity",
+          "receivedQuantity",
+          "completedOn",
+          "plannedMaterials",
+          "actualMaterials",
+          "materialsVariance",
+          "plannedOperations",
+          "actualOperations",
+          "operationsVariance",
+          "totalVariance",
+          "variancePercent",
+          "ledgerStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "receivedQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "completedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "plannedMaterials": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "actualMaterials": {
+            "type": "number",
+            "format": "double"
+          },
+          "materialsVariance": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "plannedOperations": {
+            "type": "number",
+            "format": "double"
+          },
+          "actualOperations": {
+            "type": "number",
+            "format": "double"
+          },
+          "operationsVariance": {
+            "type": "number",
+            "format": "double"
+          },
+          "totalVariance": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "variancePercent": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "ledgerStatus": {
+            "type": "string"
+          }
+        }
+      },
       "VersionBody": {
         "required": [
           "version"
@@ -1989,7 +2642,15 @@
           "tracking",
           "requests",
           "completedAt",
-          "completedBy"
+          "completedBy",
+          "plannedMaterials",
+          "actualOperationsCost",
+          "materialsVariance",
+          "operationsVariance",
+          "ledgerStatus",
+          "ledgerEntry",
+          "ledgerCode",
+          "ledgerReason"
         ],
         "type": "object",
         "properties": {
@@ -2173,6 +2834,49 @@
               "null",
               "string"
             ]
+          },
+          "plannedMaterials": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "actualOperationsCost": {
+            "type": "number",
+            "format": "double"
+          },
+          "materialsVariance": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "operationsVariance": {
+            "type": "number",
+            "format": "double"
+          },
+          "ledgerStatus": {
+            "type": "string"
+          },
+          "ledgerEntry": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ledgerCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ledgerReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2219,7 +2923,9 @@
           "name",
           "minutes",
           "ratePerHour",
-          "cost"
+          "cost",
+          "actualMinutes",
+          "actualCost"
         ],
         "type": "object",
         "properties": {
@@ -2239,6 +2945,17 @@
             "format": "double"
           },
           "cost": {
+            "type": "number",
+            "format": "double"
+          },
+          "actualMinutes": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "actualCost": {
             "type": "number",
             "format": "double"
           }

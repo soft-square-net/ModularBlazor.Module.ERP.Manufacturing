@@ -9,6 +9,8 @@ public static class ManufacturingPermissions
     public const string OrdersRead = "erp-manufacturing.orders.read";
     public const string OrdersWrite = "erp-manufacturing.orders.write";
     public const string OrdersProduce = "erp-manufacturing.orders.produce";
+    public const string ReportsRead = "erp-manufacturing.reports.read";
+    public const string ReportsExport = "erp-manufacturing.reports.export";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
@@ -18,6 +20,8 @@ public static class ManufacturingPermissions
         new(BomsApprove, "Approve or reject a submitted bill of materials (not the person who submitted it)"),
         new(OrdersRead, "View work orders, for the companies the user may see"),
         new(OrdersWrite, "Make, change, release, cancel and delete work orders"),
-        new(OrdersProduce, "Issue materials to a work order, receive its finished goods and complete it (the stock moves are Inventory's)")
+        new(OrdersProduce, "Issue materials to a work order, receive its finished goods and complete it (the stock moves are Inventory's), book the time worked on its operations and send its completion entry to Finance"),
+        new(ReportsRead, "View the cost variance and the batch trace reports, for the companies the user may see"),
+        new(ReportsExport, "Download the cost variance and the batch trace reports as Excel")
     ];
 }

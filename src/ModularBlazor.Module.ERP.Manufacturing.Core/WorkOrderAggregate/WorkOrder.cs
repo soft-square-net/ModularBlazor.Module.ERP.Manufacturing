@@ -52,6 +52,10 @@ public sealed class WorkOrderComponent
 
 public enum ProductionKind { Issue, Receipt }
 
+/// <summary>Where the order's completion entry stands in Finance. None until the order is completed (or when it has nothing to book).</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<LedgerStatus>))]
+public enum LedgerStatus { None, Pending, Posted, Rejected }
+
 public enum ProductionStatus
 {
     /// <summary>Asked of Inventory; no answer yet.</summary>
@@ -135,6 +139,14 @@ public sealed class WorkOrderOperation
     public decimal Minutes { get; private set; }
     public decimal RatePerHour { get; private set; }
     public decimal Cost => decimal.Round(Minutes / 60m * RatePerHour, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>The minutes really worked, typed in on the order; null until booked.</summary>
+    public decimal? ActualMinutes { get; private set; }
+
+    /// <summary>What the booked minutes cost at the order's rate (zero until booked).</summary>
+    public decimal ActualCost => ActualMinutes is { } m ? decimal.Round(m / 60m * RatePerHour, 2, MidpointRounding.AwayFromZero) : 0m;
+
+    internal void Book(decimal minutes) => ActualMinutes = minutes;
 }
 
 /// <summary>
@@ -190,6 +202,85 @@ public sealed class WorkOrder : AggregateRoot<int>, ITenantOwned
 
     public bool HasPendingRequest => _requests.Any(r => r.Status == ProductionStatus.Pending);
 
+    /// <summary>What the components were worth when the order was released (quantity times the item's average cost then); null if some item had no cost.</summary>
+    public decimal? PlannedMaterials { get; private set; }
+
+    public decimal PlannedOperations => _operations.Sum(o => o.Cost);
+
+    /// <summary>The cost of the minutes booked on the operations.</summary>
+    public decimal ActualOperations => _operations.Sum(o => o.ActualCost);
+
+    public decimal IssuedMaterials => _components.Sum(c => c.IssuedValue);
+
+    /// <summary>How much of the order was made: received over ordered, at most one. Plans are compared for this share, so an order closed short is not shown as a saving.</summary>
+    public decimal ShareMade => Quantity == 0 ? 0m : Math.Min(ReceivedQuantity / Quantity, 1m);
+
+    /// <summary>Materials issued less the plan for the share made; positive costs more than planned. Null without a frozen plan.</summary>
+    public decimal? MaterialsVariance => PlannedMaterials is { } plan ? decimal.Round(IssuedMaterials - plan * ShareMade, 2, MidpointRounding.AwayFromZero) : null;
+
+    /// <summary>Operations booked less the plan for the share made; positive costs more than planned.</summary>
+    public decimal OperationsVariance => decimal.Round(ActualOperations - PlannedOperations * ShareMade, 2, MidpointRounding.AwayFromZero);
+
+    public LedgerStatus LedgerStatus { get; private set; }
+    public int LedgerAttempt { get; private set; }
+    public string? LedgerEntry { get; private set; }
+    public string? LedgerCode { get; private set; }
+    public string? LedgerReason { get; private set; }
+
+    /// <summary>The entry's date: the day the order was completed.</summary>
+    public DateOnly LedgerDate => DateOnly.FromDateTime((CompletedAt ?? CreatedAt).UtcDateTime);
+
+    /// <summary>Marks the completion entry as sent to Finance and returns its attempt number (the document's version). A completed order only; not while waiting or booked.</summary>
+    public int SendToLedger()
+    {
+        if (Status != WorkOrderStatus.Completed) throw new DomainException("Only a completed work order is booked in Finance.");
+        if (LedgerStatus == LedgerStatus.Posted) throw new DomainException("The work order is already booked in Finance.");
+        if (LedgerStatus == LedgerStatus.Pending) throw new DomainException("The work order was sent to Finance and is waiting for its answer.");
+        LedgerAttempt++;
+        (LedgerStatus, LedgerEntry, LedgerCode, LedgerReason) = (LedgerStatus.Pending, null, null, null);
+        Version++;
+        return LedgerAttempt;
+    }
+
+    /// <summary>Finance wrote the entry. Ignored (false) if it answers an older attempt.</summary>
+    public bool LedgerBooked(int attempt, string entryNumber)
+    {
+        if (attempt != LedgerAttempt || LedgerStatus != LedgerStatus.Pending) return false;
+        (LedgerStatus, LedgerEntry, LedgerCode, LedgerReason) = (LedgerStatus.Posted, Limit(entryNumber, 50), null, null);
+        Version++;
+        return true;
+    }
+
+    /// <summary>Finance refused; the code and reason are kept and the entry can be sent again.</summary>
+    public bool LedgerRefused(int attempt, string code, string reason)
+    {
+        if (attempt != LedgerAttempt || LedgerStatus != LedgerStatus.Pending) return false;
+        (LedgerStatus, LedgerEntry, LedgerCode, LedgerReason) = (LedgerStatus.Rejected, null, Limit(code, 50), Limit(reason, 500));
+        Version++;
+        return true;
+    }
+
+    private static string? Limit(string? text, int max) => string.IsNullOrWhiteSpace(text) ? null : text.Trim().Length > max ? text.Trim()[..max] : text.Trim();
+
+    /// <summary>
+    /// Books the minutes really worked per operation (replacing what was typed before). A released or in-progress order only; a line that is left out keeps what it had.
+    /// Minutes are not negative.
+    /// </summary>
+    public void BookTime(IReadOnlyList<(int LineNumber, decimal Minutes)> lines)
+    {
+        if (Status is not (WorkOrderStatus.Released or WorkOrderStatus.InProgress)) throw new DomainException("Only a released or in-progress work order has time booked.");
+        if (lines.Count == 0) throw new DomainException("Enter the minutes of at least one operation.");
+        var seen = new HashSet<int>();
+        foreach (var (number, minutes) in lines)
+        {
+            if (!seen.Add(number)) throw new DomainException($"Operation {number} is named twice.");
+            if (_operations.All(o => o.LineNumber != number)) throw new DomainException($"The order has no operation {number}.");
+            if (minutes < 0 || minutes > 1_000_000m) throw new DomainException("Minutes are between 0 and 1,000,000.");
+        }
+        foreach (var (number, minutes) in lines) _operations.First(o => o.LineNumber == number).Book(decimal.Round(minutes, 4));
+        Version++;
+    }
+
     public string RequestId(ProductionRequest request) => $"{Number}:{request.Number}";
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -239,7 +330,7 @@ public sealed class WorkOrder : AggregateRoot<int>, ITenantOwned
     }
 
     /// <summary>Releases the order: the bill (which must still be the approved one) is scaled to the quantity and copied onto the order.</summary>
-    public void Release(Bom bom, string? user, DateTimeOffset at)
+    public void Release(Bom bom, string? user, DateTimeOffset at, decimal? plannedMaterials = null)
     {
         if (Status != WorkOrderStatus.Draft) throw new DomainException("Only a draft work order is released.");
         if (bom.Id != BomId) throw new DomainException("The bill is not the one of this order.");
@@ -251,6 +342,7 @@ public sealed class WorkOrder : AggregateRoot<int>, ITenantOwned
         _operations.Clear();
         _operations.AddRange(operations.Select(o => new WorkOrderOperation(o.LineNumber, o.Name, o.Minutes, o.RatePerHour)));
         (BomName, BomBatchQuantity) = (bom.Name, bom.BatchQuantity);
+        PlannedMaterials = plannedMaterials is { } planned ? decimal.Round(planned, 2, MidpointRounding.AwayFromZero) : null;
         (Status, ReleasedAt, ReleasedBy) = (WorkOrderStatus.Released, at, Rules.Text(user, 100, "user"));
         Version++;
     }
@@ -402,6 +494,25 @@ public sealed class WorkOrderByIdSpec : SingleResultSpecification<WorkOrder>
         Query.Where(o => o.CompanyCode == company && o.Id == id);
         if (withLines) Query.Include(o => o.Components).Include(o => o.Operations).Include(o => o.Requests).Include(o => o.Moves);
     }
+}
+
+/// <summary>The orders of a company completed from one day to another (UTC, both included), with their lines.</summary>
+public sealed class CompletedOrdersSpec : Specification<WorkOrder>
+{
+    public CompletedOrdersSpec(string company, DateOnly from, DateOnly to)
+    {
+        var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var end = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        Query.Where(o => o.CompanyCode == company && o.Status == WorkOrderStatus.Completed && o.CompletedAt >= start && o.CompletedAt < end)
+            .OrderBy(o => o.CompletedAt).ThenBy(o => o.Id).Include(o => o.Components).Include(o => o.Operations).AsNoTracking();
+    }
+}
+
+/// <summary>The orders of a company that moved a lot (a batch or serial number) of an item, in or out.</summary>
+public sealed class OrdersWithLotSpec : Specification<WorkOrder>
+{
+    public OrdersWithLotSpec(string company, string item, string lot) =>
+        Query.Where(o => o.CompanyCode == company && o.Moves.Any(m => m.ItemCode == item && m.Lot == lot)).OrderBy(o => o.Id).Include(o => o.Moves).AsNoTracking();
 }
 
 public sealed class WorkOrderByNumberSpec : SingleResultSpecification<WorkOrder>

@@ -1,3 +1,4 @@
+using soft.square.net.WebApi.Contracts.Messaging;
 using ModularBlazor.Module.ERP.Manufacturing.Core;
 using ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate;
 using ModularBlazor.Module.ERP.Manufacturing.Core.CompanyAggregate;
@@ -41,7 +42,7 @@ public sealed record WorkOrderComponentDto(
 public sealed record ProductionRequestDto(
     int Number, string Kind, string Status, decimal Quantity, string Summary, DateTimeOffset RequestedAt, string? RequestedBy, DateTimeOffset? AnsweredAt, string? DocumentNumber, string? Reason, decimal Value);
 
-public sealed record WorkOrderOperationDto(int LineNumber, string Name, decimal Minutes, decimal RatePerHour, decimal Cost);
+public sealed record WorkOrderOperationDto(int LineNumber, string Name, decimal Minutes, decimal RatePerHour, decimal Cost, decimal? ActualMinutes, decimal ActualCost);
 
 /// <summary>
 /// An order with its lines. While a draft the lines are a <c>Preview</c> of the bill scaled to the quantity; once released they are the copy. Costs are the plan: components at the
@@ -53,7 +54,8 @@ public sealed record WorkOrderDto(
     IReadOnlyList<WorkOrderComponentDto> Components, IReadOnlyList<WorkOrderOperationDto> Operations, decimal MaterialsCost, decimal OperationsCost, decimal TotalCost, int MissingCosts,
     DateTimeOffset CreatedAt, string? CreatedBy, DateTimeOffset? ReleasedAt, string? ReleasedBy, DateTimeOffset? CancelledAt, string? CancelledBy, string? CancelledReason, int Version,
     decimal ReceivedQuantity, decimal ReceivedValue, decimal IssuedMaterialsValue, decimal UnitCost, bool HasPendingRequest, string Tracking,
-    IReadOnlyList<ProductionRequestDto> Requests, DateTimeOffset? CompletedAt, string? CompletedBy);
+    IReadOnlyList<ProductionRequestDto> Requests, DateTimeOffset? CompletedAt, string? CompletedBy,
+    decimal? PlannedMaterials, decimal ActualOperationsCost, decimal? MaterialsVariance, decimal OperationsVariance, string LedgerStatus, string? LedgerEntry, string? LedgerCode, string? LedgerReason);
 
 public sealed record WorkOrderInput(int BomId, decimal Quantity, string? WarehouseCode, DateOnly PlannedStart, DateOnly? PlannedEnd);
 
@@ -86,7 +88,11 @@ internal sealed class WorkOrderReader(
             return new WorkOrderComponentDto(c.LineNumber, c.ItemCode, item?.NameEn ?? c.ItemCode, item?.NameAr ?? c.ItemCode, item?.UnitCode ?? "", c.Quantity, unit,
                 unit is { } x ? decimal.Round(c.Quantity * x, 2, MidpointRounding.AwayFromZero) : null, kept?.IssuedQuantity ?? 0m, kept?.IssuedValue ?? 0m, kept?.Remaining ?? c.Quantity);
         }).ToList();
-        var ops = operations.Select(o => new WorkOrderOperationDto(o.LineNumber, o.Name, o.Minutes, o.RatePerHour, decimal.Round(o.Minutes / 60m * o.RatePerHour, 2, MidpointRounding.AwayFromZero))).ToList();
+        var ops = operations.Select(o =>
+        {
+            var kept = order.Operations.FirstOrDefault(k => k.LineNumber == o.LineNumber);
+            return new WorkOrderOperationDto(o.LineNumber, o.Name, o.Minutes, o.RatePerHour, decimal.Round(o.Minutes / 60m * o.RatePerHour, 2, MidpointRounding.AwayFromZero), kept?.ActualMinutes, kept?.ActualCost ?? 0m);
+        }).ToList();
         var materials = lines.Sum(l => l.Cost ?? 0);
         var operationsCost = ops.Sum(o => o.Cost);
         byCode.TryGetValue(order.ItemCode, out var finished);
@@ -98,7 +104,8 @@ internal sealed class WorkOrderReader(
             order.ReceivedQuantity, order.ReceivedValue, order.Components.Sum(c => c.IssuedValue), order.Status == WorkOrderStatus.Draft ? 0m : order.UnitCost, order.HasPendingRequest,
             finished?.Tracking ?? "None",
             [.. order.Requests.OrderBy(r => r.Number).Select(r => new ProductionRequestDto(r.Number, r.Kind.ToString().ToLowerInvariant(), r.Status.ToString().ToLowerInvariant(), r.Quantity, r.Summary,
-                r.RequestedAt, r.RequestedBy, r.AnsweredAt, r.DocumentNumber, r.Reason, r.Value))], order.CompletedAt, order.CompletedBy);
+                r.RequestedAt, r.RequestedBy, r.AnsweredAt, r.DocumentNumber, r.Reason, r.Value))], order.CompletedAt, order.CompletedBy,
+            order.PlannedMaterials, order.ActualOperations, order.MaterialsVariance, order.OperationsVariance, order.LedgerStatus.ToString().ToLowerInvariant(), order.LedgerEntry, order.LedgerCode, order.LedgerReason);
     }
 }
 
@@ -195,7 +202,7 @@ public sealed record MoveWorkOrderCommand(string Company, int Id, int Version, W
 /// <summary>Release (copy the bill's lines, scaled) or cancel (with a reason) an order.</summary>
 public sealed class MoveWorkOrderHandler(
     IRepository<WorkOrder> orders, IReadRepository<Bom> boms, IReadRepository<WarehouseCopy> warehouses, IReadRepository<ItemCopy> items, IReadRepository<ItemCostCopy> costs,
-    CompanyDirectory companies, IAccessScopes access, TimeProvider clock) : ICommandHandler<MoveWorkOrderCommand, Result<WorkOrderDto>>
+    CompanyDirectory companies, IIntegrationEvents events, IAccessScopes access, TimeProvider clock) : ICommandHandler<MoveWorkOrderCommand, Result<WorkOrderDto>>
 {
     public async ValueTask<Result<WorkOrderDto>> Handle(MoveWorkOrderCommand command, CancellationToken ct)
     {
@@ -211,9 +218,17 @@ public sealed class MoveWorkOrderHandler(
             {
                 var bom = await boms.FirstOrDefaultAsync(new BomByIdSpec(order.BomId), ct);
                 if (bom is null) return Result<WorkOrderDto>.NotFound($"There is no bill of materials {order.BomId}.");
-                order.Release(bom, access.UserId, now);
+                // The plan for the materials is frozen now, at the items' average cost today; an item without a cost leaves it unknown.
+                var (scaled, _) = WorkOrder.Scale(bom, order.Quantity);
+                var unitCosts = (await costs.ListAsync(new ItemCostsSpec(order.CompanyCode, [.. scaled.Select(c => c.ItemCode).Distinct()]), ct)).ToDictionary(c => c.ItemCode, c => c.UnitCost);
+                decimal? planned = scaled.All(c => unitCosts.ContainsKey(c.ItemCode)) ? scaled.Sum(c => decimal.Round(c.Quantity * unitCosts[c.ItemCode], 2, MidpointRounding.AwayFromZero)) : null;
+                order.Release(bom, access.UserId, now, planned);
             }
-            else if (command.Step == WorkOrderStep.Complete) order.Complete(access.UserId, now);
+            else if (command.Step == WorkOrderStep.Complete)
+            {
+                order.Complete(access.UserId, now);
+                Ledger.LedgerRequests.SendIfAny(events, order, company.Value.BaseCurrency);
+            }
             else order.Cancel(command.Reason, access.UserId, now);
         }
         catch (DomainException ex) when (ex.Message.StartsWith("Only a", StringComparison.Ordinal) || ex.Message.Contains("no longer", StringComparison.Ordinal))

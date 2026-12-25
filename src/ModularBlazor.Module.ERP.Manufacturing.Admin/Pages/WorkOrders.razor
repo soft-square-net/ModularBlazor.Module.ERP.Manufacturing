@@ -89,7 +89,7 @@
         <div class="rp-scroll">
           <table class="rp-table" id="rp-order-operations">
             <thead>
-              <tr><th>@L["Operation"]</th><th class="rp-num">@L["Minutes"]</th><th class="rp-num">@L["Rate per hour"]</th><th class="rp-num">@L["Cost"]</th></tr>
+              <tr><th>@L["Operation"]</th><th class="rp-num">@L["Minutes"]</th><th class="rp-num">@L["Rate per hour"]</th><th class="rp-num">@L["Cost"]</th>@if (!order.Preview) { <th class="rp-num">@L["Minutes worked"]</th><th class="rp-num">@L["Cost of time worked"]</th> }</tr>
             </thead>
             <tbody>
               @foreach (var o in order.Operations)
@@ -99,11 +99,30 @@
                   <td class="rp-num"><bdi dir="ltr">@Qty(o.Minutes)</bdi></td>
                   <td class="rp-num"><bdi dir="ltr">@Money(o.RatePerHour)</bdi></td>
                   <td class="rp-num"><bdi dir="ltr">@Money(o.Cost)</bdi></td>
+                  @if (!order.Preview)
+                  {
+                    <td class="rp-num"><bdi dir="ltr">@(o.ActualMinutes is { } worked ? Qty(worked) : "-")</bdi></td>
+                    <td class="rp-num"><bdi dir="ltr">@Money(o.ActualCost)</bdi></td>
+                  }
                 </tr>
               }
             </tbody>
           </table>
         </div>
+        @if (order.Status is "released" or "in-progress")
+        {
+          <form class="rp-form" id="rp-time-form" @onsubmit="BookTimeAsync" @onsubmit:preventDefault>
+            @foreach (var o in order.Operations)
+            {
+              <label class="rp-field">@L["Minutes worked"]: @o.Name
+                <input id="@($"rp-time-{o.LineNumber}")" type="number" step="0.01" min="0" class="mud-input-slot" dir="ltr" value="@Qty(TimeOf(o))" @onchange="e => SetTime(o.LineNumber, e)" />
+              </label>
+            }
+            <div class="rp-row-actions">
+              <button type="submit" id="rp-time-go" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" disabled="@Busy">@L["Book time"]</button>
+            </div>
+          </form>
+        }
       }
       <dl class="rp-facts">
         <div><dt>@L["Materials"]</dt><dd><bdi dir="ltr" id="rp-order-materials">@Money(order.MaterialsCost) @order.Currency</bdi></dd></div>
@@ -115,6 +134,12 @@
           <div><dt>@L["Unit cost"]</dt><dd><bdi dir="ltr" id="rp-order-unit-cost">@Money(order.UnitCost) @order.Currency</bdi></dd></div>
           <div><dt>@L["Received"]</dt><dd><bdi dir="ltr" id="rp-order-received">@Qty(order.ReceivedQuantity) / @Qty(order.Quantity) @order.UnitCode</bdi></dd></div>
           <div><dt>@L["Value received"]</dt><dd><bdi dir="ltr" id="rp-order-received-value">@Money(order.ReceivedValue) @order.Currency</bdi></dd></div>
+          <div><dt>@L["Time worked, cost"]</dt><dd><bdi dir="ltr" id="rp-order-actual-operations">@Money(order.ActualOperationsCost) @order.Currency</bdi></dd></div>
+          @if (order.Status == "completed")
+          {
+            <div><dt>@L["Materials variance"]</dt><dd><bdi dir="ltr" id="rp-order-materials-variance">@(order.MaterialsVariance is { } mv ? Money(mv) + " " + order.Currency : "-")</bdi></dd></div>
+            <div><dt>@L["Operations variance"]</dt><dd><bdi dir="ltr" id="rp-order-operations-variance">@Money(order.OperationsVariance) @order.Currency</bdi></dd></div>
+          }
         }
       </dl>
       @if (order.MissingCosts > 0) { <p class="rp-error" id="rp-order-missing">@L["{0} components have no cost yet; the total is more than shown.", order.MissingCosts]</p> }
@@ -195,6 +220,17 @@
                 }
               </tbody>
             </table>
+          </div>
+        }
+      }
+      @if (order.Status == "completed")
+      {
+        <h3 class="mud-typography mud-typography-subtitle1">@L["Finance"]</h3>
+        <p class="mud-typography mud-typography-body2" id="rp-order-ledger" data-status="@order.LedgerStatus">@LedgerText(order)</p>
+        @if (order.LedgerStatus is "none" or "rejected")
+        {
+          <div class="rp-row-actions">
+            <button type="button" id="rp-ledger-send" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => MoveAsync(() => Api.SendOrderToLedgerAsync(_company, order.Id, new OrderVersionBody { Version = order.Version }))" disabled="@Busy">@L["Send to Finance"]</button>
           </div>
         }
       }
@@ -299,6 +335,33 @@
   private void SetIssue(string item, ChangeEventArgs e) =>
     _issue[item] = decimal.TryParse(e.Value?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var q) ? q : 0m;
 
+  private readonly Dictionary<int, decimal> _time = [];
+
+  private decimal TimeOf(WorkOrderOperationDto o) => _time.TryGetValue(o.LineNumber, out var m) ? m : o.ActualMinutes ?? o.Minutes;
+
+  private void SetTime(int line, ChangeEventArgs e) =>
+    _time[line] = decimal.TryParse(e.Value?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var m) ? m : 0m;
+
+  private async Task BookTimeAsync()
+  {
+    if (_order is not { } o) return;
+    var lines = o.Operations.Select(op => new OperationTime { LineNumber = op.LineNumber, Minutes = TimeOf(op) }).ToList();
+    await MoveAsync(async () =>
+    {
+      var moved = await Api.BookTimeAsync(_company, o.Id, new TimeBody { Version = o.Version, Lines = lines });
+      _time.Clear();
+      return moved;
+    });
+  }
+
+  private string LedgerText(WorkOrderDto order) => order.LedgerStatus switch
+  {
+    "posted" => L["Booked in Finance as entry {0}.", order.LedgerEntry ?? ""].Value,
+    "pending" => L["Sent to Finance; waiting for its answer."].Value,
+    "rejected" => L["Finance refused: {0}", order.LedgerReason ?? order.LedgerCode ?? ""].Value,
+    _ => L["Not sent to Finance yet."].Value
+  };
+
   private string RequestStatusText(string status) => status switch
   {
     "posted" => L["Posted"].Value,
@@ -400,6 +463,7 @@
     if (!int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)) return;
     (_form, _cancelling) = (null, false);
     _issue.Clear();
+    _time.Clear();
     await RunAsync(async () => _order = await Api.GetOrderAsync(_company, number));
   }
 

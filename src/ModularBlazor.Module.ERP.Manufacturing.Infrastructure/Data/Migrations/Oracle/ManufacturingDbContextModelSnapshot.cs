@@ -353,6 +353,28 @@ namespace ModularBlazor.Module.ERP.Manufacturing.Infrastructure.Data.Migrations.
                     b.Property<int>("LastRequest")
                         .HasColumnType("NUMBER(10)");
 
+                    b.Property<int>("LedgerAttempt")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("LedgerCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("NVARCHAR2(50)");
+
+                    b.Property<string>("LedgerEntry")
+                        .HasMaxLength(50)
+                        .HasColumnType("NVARCHAR2(50)");
+
+                    b.Property<string>("LedgerReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("NVARCHAR2(500)");
+
+                    b.Property<string>("LedgerStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("NVARCHAR2(10)")
+                        .HasDefaultValue("None");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -360,6 +382,10 @@ namespace ModularBlazor.Module.ERP.Manufacturing.Infrastructure.Data.Migrations.
 
                     b.Property<string>("PlannedEnd")
                         .HasColumnType("NVARCHAR2(10)");
+
+                    b.Property<decimal?>("PlannedMaterials")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("DECIMAL(18,2)");
 
                     b.Property<string>("PlannedStart")
                         .IsRequired()
@@ -758,6 +784,10 @@ namespace ModularBlazor.Module.ERP.Manufacturing.Infrastructure.Data.Migrations.
                                 .HasColumnType("NUMBER(10)");
 
                             OraclePropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<decimal?>("ActualMinutes")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("DECIMAL(18,4)");
 
                             b1.Property<int>("LineNumber")
                                 .HasColumnType("NUMBER(10)");

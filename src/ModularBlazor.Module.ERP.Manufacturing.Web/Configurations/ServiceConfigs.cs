@@ -6,6 +6,7 @@ using ModularBlazor.Module.ERP.Manufacturing.Infrastructure;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Companies;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Items;
+using ModularBlazor.Module.ERP.Manufacturing.UseCases.Ledger;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Warehouses;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.WorkOrders;
 
@@ -26,6 +27,8 @@ public static class ServiceConfigs
         services.AddIntegrationHandler<StockPostedHandler>(ManufacturingEvents.StockPosted);
         services.AddIntegrationHandler<ProductionAnsweredHandler>(ManufacturingEvents.ProductionAnswered);
         services.AddIntegrationHandler<WarehouseChangedHandler>(ManufacturingEvents.WarehouseChanged);
+        services.AddIntegrationHandler<EntryPostedHandler>(ManufacturingEvents.EntryPosted);
+        services.AddIntegrationHandler<PostingRejectedHandler>(ManufacturingEvents.PostingRejected);
 
         services.AddMediatorSourceGen();
         return services;

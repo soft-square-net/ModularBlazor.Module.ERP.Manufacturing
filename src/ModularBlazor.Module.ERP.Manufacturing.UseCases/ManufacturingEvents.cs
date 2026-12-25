@@ -23,8 +23,15 @@ public static class ManufacturingEvents
 
     public const string ReceiptRequested = "erp-manufacturing.receipt-requested.v1";
 
+    /// <summary>Published to Finance (the completion entry of an order); Finance answers with the two events after it.</summary>
+    public const string PostingRequested = "erp-manufacturing.posting-requested.v1";
+
+    public const string EntryPosted = "erp-finance.entry-posted.v1";
+
+    public const string PostingRejected = "erp-finance.posting-rejected.v1";
+
     /// <summary>The patterns this module handles (the manifest's <c>Subscriptions</c>).</summary>
-    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, StockPosted, WarehouseChanged, ProductionAnswered];
+    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, StockPosted, WarehouseChanged, ProductionAnswered, EntryPosted, PostingRejected];
 }
 
 /// <summary>One component to take out. A batch or serial numbers may be named (not from the screen yet); otherwise Inventory takes the batches that expire first and the oldest serial numbers.</summary>

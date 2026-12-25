@@ -11,6 +11,7 @@ public sealed class ManufacturingRoutes : ICarterModule
         DashboardEndpoints.Map(app.MapGroup("/dashboard").WithTags("Manufacturing").AddEndpointFilter<ManufacturingProblemsFilter>());
         BomEndpoints.Map(app.MapGroup("/boms").WithTags("Manufacturing").AddEndpointFilter<ManufacturingProblemsFilter>());
         WorkOrderEndpoints.Map(app.MapGroup("/orders").WithTags("Manufacturing").AddEndpointFilter<ManufacturingProblemsFilter>());
+        ReportEndpoints.Map(app.MapGroup("/reports").WithTags("Manufacturing").AddEndpointFilter<ManufacturingProblemsFilter>());
         ItemEndpoints.Map(app.MapGroup("/items").WithTags("Manufacturing").AddEndpointFilter<ManufacturingProblemsFilter>());
     }
 }

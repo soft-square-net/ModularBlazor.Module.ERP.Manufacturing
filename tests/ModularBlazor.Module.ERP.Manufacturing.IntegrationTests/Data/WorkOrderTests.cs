@@ -15,6 +15,8 @@ using ModularBlazor.Module.ERP.Manufacturing.Infrastructure.Data;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Boms;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Companies;
+using ModularBlazor.Module.ERP.Manufacturing.UseCases.Ledger;
+using ModularBlazor.Module.ERP.Manufacturing.UseCases.Reports;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Warehouses;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.WorkOrders;
 
@@ -78,7 +80,7 @@ public sealed class WorkOrderTests(PostgreSqlDatabase database) : IClassFixture<
             new Access("ann"), new Clock()).Handle(new CreateWorkOrderCommand(company, input), Ct).AsTask();
 
     private static Task<Result<WorkOrderDto>> MoveAsync(ManufacturingDbContext c, WorkOrderDto order, WorkOrderStep step, string? reason = null) =>
-        new MoveWorkOrderHandler(Repo<WorkOrder>(c), Repo<Bom>(c), Repo<WarehouseCopy>(c), Repo<ItemCopy>(c), Repo<ItemCostCopy>(c), Companies(c), new Access("cy"), new Clock())
+        new MoveWorkOrderHandler(Repo<WorkOrder>(c), Repo<Bom>(c), Repo<WarehouseCopy>(c), Repo<ItemCopy>(c), Repo<ItemCostCopy>(c), Companies(c), Events(c), new Access("cy"), new Clock())
             .Handle(new MoveWorkOrderCommand(order.CompanyCode, order.Id, order.Version, step, reason), Ct).AsTask();
 
     [Fact]
@@ -245,7 +247,7 @@ public sealed class WorkOrderTests(PostgreSqlDatabase database) : IClassFixture<
         c.ChangeTracker.Clear();
         var envelope = new IntegrationEnvelope(Guid.NewGuid(), ManufacturingEvents.ProductionAnswered, "t", "answer", DateTimeOffset.UnixEpoch, "x", "erp-inventory",
             JsonSerializer.SerializeToElement(answer, IntegrationEnvelope.JsonOptions));
-        await new ProductionAnsweredHandler(Repo<WorkOrder>(c), new Clock()).HandleAsync(envelope, Ct);
+        await new ProductionAnsweredHandler(Repo<WorkOrder>(c), Repo<CompanyCopy>(c), Events(c), new Clock()).HandleAsync(envelope, Ct);
         await c.SaveChangesAsync(Ct);
         c.ChangeTracker.Clear();
     }
@@ -330,5 +332,158 @@ public sealed class WorkOrderTests(PostgreSqlDatabase database) : IClassFixture<
         (await MoveAsync(context, asked, WorkOrderStep.Cancel, "stop")).Status.ShouldBe(ResultStatus.Conflict);
         await Should.ThrowAsync<DomainException>(async () => await ReceiveAsync(context, asked, 1)); // not in progress yet
         (await context.WorkOrders.CountAsync(o => o.Id == order.Id, Ct)).ShouldBe(1);
+    }
+
+    // ---- M4: time, the frozen plan, the completion entry and the reports ----
+
+    private static GetWorkOrderHandler Getter(ManufacturingDbContext c) =>
+        new(Repo<WorkOrder>(c), Companies(c), Repo<ItemCopy>(c), Repo<ItemCostCopy>(c), Repo<WarehouseCopy>(c), Repo<Bom>(c));
+
+    private static async Task<WorkOrderDto> ReloadAsync(ManufacturingDbContext c, WorkOrderDto order) => (await Getter(c).Handle(new GetWorkOrderQuery("HQ", order.Id), Ct)).Value;
+
+    /// <summary>A released order (plan frozen: paper 210 at 40 and ink 2.5 at 8), issued (630 + 20), 40 minutes booked less than planned... then all 100 received at 830 and completed by Inventory's answer.</summary>
+    private static async Task<WorkOrderDto> FinishedAsync(ManufacturingDbContext c, int bomId, decimal? minutes = 100m, string finishedLot = "B1", string paperLot = "P-77")
+    {
+        var order = await ReleasedAsync(c, bomId);
+        await IssueAsync(c, order, new IssueInput("PAPER", 210), new IssueInput("INK", 2.5m));
+        await AnswerAsync(c, new ProductionAnswered("HQ", $"{order.Number}:1", order.Number, "issue", true, "ISS-1", null, [new("PAPER", paperLot, 210m, 630m), new("INK", "", 2.5m, 20m)]));
+        var running = await ReloadAsync(c, order);
+        if (minutes is { } m)
+            running = (await new BookTimeHandler(Repo<WorkOrder>(c), Repo<Bom>(c), Repo<WarehouseCopy>(c), Repo<ItemCopy>(c), Repo<ItemCostCopy>(c), Companies(c))
+                .Handle(new BookTimeCommand("HQ", order.Id, running.Version, [new OperationTime(1, m)]), Ct)).Value;
+        await ReceiveAsync(c, running, 100);
+        await AnswerAsync(c, new ProductionAnswered("HQ", $"{order.Number}:2", order.Number, "receipt", true, "RCV-1", null, [new("BOOK", finishedLot, 100m, 830m)]));
+        return await ReloadAsync(c, order);
+    }
+
+    private static async Task AnswerFromFinanceAsync<T>(ManufacturingDbContext c, string type, T answer, IIntegrationEventHandler handler)
+    {
+        c.ChangeTracker.Clear();
+        await handler.HandleAsync(new IntegrationEnvelope(Guid.NewGuid(), type, "t", "answer", DateTimeOffset.UnixEpoch, "x", "erp-finance", JsonSerializer.SerializeToElement(answer, IntegrationEnvelope.JsonOptions)), Ct);
+        await c.SaveChangesAsync(Ct);
+        c.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task ReleasingFreezesThePlanForTheMaterialsAndBookedTimeIsCostedAtTheOrdersRate()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo12");
+        await using var _ = context;
+        var noCost = await ReleasedAsync(context, bomId); // ink has no cost yet: the plan stays unknown
+        context.Add(ItemCostCopy.Create("HQ", "INK", 8m, new DateOnly(2027, 3, 1)));
+        await context.SaveChangesAsync(Ct);
+
+        var order = await ReleasedAsync(context, bomId);
+        var booked = (await new BookTimeHandler(Repo<WorkOrder>(context), Repo<Bom>(context), Repo<WarehouseCopy>(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Companies(context))
+            .Handle(new BookTimeCommand("HQ", order.Id, order.Version, [new OperationTime(1, 100m)]), Ct)).Value;
+
+        noCost.PlannedMaterials.ShouldBeNull();
+        order.PlannedMaterials.ShouldBe(8420m); // 210 x 40 + 2.5 x 8
+        booked.Operations.Single().ShouldSatisfyAllConditions(o => o.ActualMinutes.ShouldBe(100m), o => o.ActualCost.ShouldBe(200m), o => o.Cost.ShouldBe(180m));
+        booked.ActualOperationsCost.ShouldBe(200m);
+        await Should.ThrowAsync<DomainException>(async () => await new BookTimeHandler(Repo<WorkOrder>(context), Repo<Bom>(context), Repo<WarehouseCopy>(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Companies(context))
+            .Handle(new BookTimeCommand("HQ", order.Id, booked.Version, [new OperationTime(1, -5m)]), Ct));
+    }
+
+    [Fact]
+    public async Task TheLastReceiptCompletesTheOrderAndSendsItsEntryToFinanceWhichFinanceAnswers()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo13");
+        await using var _ = context;
+
+        var done = await FinishedAsync(context, bomId); // issued 650, received 830, operations booked 200
+
+        var sent = (await PublishedAsync<PostingRequested>(context, ManufacturingEvents.PostingRequested)).Single();
+        (sent.Document.DocumentType, sent.Document.DocumentId, sent.Document.Version, sent.CompanyCode, sent.Currency).ShouldBe(("production-completion", $"HQ:{done.Number}", 1, "HQ", "EGP"));
+        sent.Lines.Select(l => (l.Role, l.Amount)).ShouldBe([("work-in-progress", 180m), ("labour-absorbed", 200m), ("production-variance", 20m)]);
+        (done.Status, done.LedgerStatus).ShouldBe(("completed", "pending"));
+
+        await AnswerFromFinanceAsync(context, ManufacturingEvents.EntryPosted, new EntryPosted(sent.Document, "HQ", "JE-2027-000009", new DateOnly(2027, 3, 15)), new EntryPostedHandler(Repo<WorkOrder>(context)));
+        var booked = await ReloadAsync(context, done);
+        (booked.LedgerStatus, booked.LedgerEntry).ShouldBe(("posted", "JE-2027-000009"));
+    }
+
+    [Fact]
+    public async Task AnEntryFinanceRefusesShowsWhyAndIsSentAgainWithTheNextAttemptAndAnOtherModulesAnswerIsIgnored()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo14");
+        await using var _ = context;
+        var done = await FinishedAsync(context, bomId);
+        var sent = (await PublishedAsync<PostingRequested>(context, ManufacturingEvents.PostingRequested)).Single();
+
+        await AnswerFromFinanceAsync(context, ManufacturingEvents.PostingRejected, new PostingRejected(new DocumentRef("erp-expenses", "production-completion", sent.Document.DocumentId, 1), "HQ", "x", "not ours"), new PostingRejectedHandler(Repo<WorkOrder>(context)));
+        (await ReloadAsync(context, done)).LedgerStatus.ShouldBe("pending");
+
+        await AnswerFromFinanceAsync(context, ManufacturingEvents.PostingRejected, new PostingRejected(sent.Document, "HQ", "no-rule", "No posting rule for production-completion."), new PostingRejectedHandler(Repo<WorkOrder>(context)));
+        var rejected = await ReloadAsync(context, done);
+        (rejected.LedgerStatus, rejected.LedgerCode, rejected.LedgerReason).ShouldBe(("rejected", "no-rule", "No posting rule for production-completion."));
+
+        var again = (await new SendOrderToLedgerHandler(Repo<WorkOrder>(context), Repo<Bom>(context), Repo<WarehouseCopy>(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Companies(context), Events(context))
+            .Handle(new SendOrderToLedgerCommand("HQ", done.Id, rejected.Version), Ct)).Value;
+        again.LedgerStatus.ShouldBe("pending");
+        (await PublishedAsync<PostingRequested>(context, ManufacturingEvents.PostingRequested)).Select(p => p.Document.Version).ShouldBe([1, 2]);
+    }
+
+    [Fact]
+    public async Task AnOrderClosedByHandSendsItsEntryToo()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo15");
+        await using var _ = context;
+        var order = await ReleasedAsync(context, bomId);
+        await IssueAsync(context, order, new IssueInput("PAPER", 105), new IssueInput("INK", 1.25m));
+        await AnswerAsync(context, new ProductionAnswered("HQ", $"{order.Number}:1", order.Number, "issue", true, "ISS-1", null, [new("PAPER", "", 105m, 315m), new("INK", "", 1.25m, 10m)]));
+        var running = await ReloadAsync(context, order);
+        await ReceiveAsync(context, running, 50);
+        await AnswerAsync(context, new ProductionAnswered("HQ", $"{order.Number}:2", order.Number, "receipt", true, "RCV-1", null, [new("BOOK", "", 50m, 415m)]));
+
+        var closed = (await MoveAsync(context, await ReloadAsync(context, order), WorkOrderStep.Complete)).Value;
+
+        (closed.Status, closed.LedgerStatus).ShouldBe(("completed", "pending"));
+        (await PublishedAsync<PostingRequested>(context, ManufacturingEvents.PostingRequested)).Single().Lines.Select(l => l.Role).ShouldBe(["work-in-progress", "production-variance"]); // no time booked: no labour absorbed
+    }
+
+    [Fact]
+    public async Task TheVarianceReportListsCompletedOrdersOfThePeriodPlannedAgainstActual()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo16");
+        await using var _ = context;
+        context.Add(ItemCostCopy.Create("HQ", "INK", 8m, new DateOnly(2027, 3, 1)));
+        await context.SaveChangesAsync(Ct);
+        var done = await FinishedAsync(context, bomId);
+        await ReleasedAsync(context, bomId); // a released one is not in the report
+        var handler = new GetVarianceHandler(Repo<WorkOrder>(context), Repo<ItemCopy>(context), Companies(context), new Clock());
+
+        var report = (await handler.Handle(new GetVarianceQuery("hq", new DateOnly(2027, 3, 1), new DateOnly(2027, 3, 31)), Ct)).Value;
+        var elsewhere = (await handler.Handle(new GetVarianceQuery("hq", new DateOnly(2027, 4, 1), new DateOnly(2027, 4, 30)), Ct)).Value;
+
+        var row = report.Rows.Single();
+        (row.Number, row.PlannedMaterials, row.ActualMaterials, row.MaterialsVariance).ShouldBe((done.Number, 8420m, 650m, -7770m));
+        (row.PlannedOperations, row.ActualOperations, row.OperationsVariance, row.TotalVariance).ShouldBe((180m, 200m, 20m, -7750m));
+        (report.Currency, report.TotalVariance, report.WithoutPlan).ShouldBe(("EGP", -7750m, 0));
+        elsewhere.Rows.ShouldBeEmpty();
+        (await handler.Handle(new GetVarianceQuery("hq", new DateOnly(2027, 5, 1), new DateOnly(2027, 4, 1)), Ct)).Status.ShouldBe(ResultStatus.Invalid);
+    }
+
+    [Fact]
+    public async Task TheTraceFindsTheOrderThatMadeAFinishedBatchAndTheOrdersThatUsedAComponentBatchAndExportsToExcel()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo17");
+        await using var _ = context;
+        var done = await FinishedAsync(context, bomId, finishedLot: "B-100", paperLot: "P-77");
+        var trace = new GetTraceHandler(Repo<WorkOrder>(context), Repo<ItemCopy>(context), Companies(context));
+
+        var made = (await trace.Handle(new GetTraceQuery("HQ", "book", "B-100"), Ct)).Value;
+        var used = (await trace.Handle(new GetTraceQuery("HQ", "PAPER", "P-77"), Ct)).Value;
+        var none = (await trace.Handle(new GetTraceQuery("HQ", "PAPER", "P-99"), Ct)).Value;
+
+        made.Produced.Single().ShouldSatisfyAllConditions(o => o.Number.ShouldBe(done.Number), o => o.Consumed.Select(l => (l.ItemCode, l.Lot, l.Quantity)).ShouldBe([("INK", "", 2.5m), ("PAPER", "P-77", 210m)]));
+        made.UsedIn.ShouldBeEmpty();
+        used.UsedIn.Single().Made.Select(l => (l.ItemCode, l.Lot, l.Quantity, l.Value)).ShouldBe([("BOOK", "B-100", 100m, 830m)]);
+        (none.Produced.Count, none.UsedIn.Count).ShouldBe((0, 0));
+        (await trace.Handle(new GetTraceQuery("HQ", "PAPER", " "), Ct)).Status.ShouldBe(ResultStatus.Invalid);
+
+        var sheet = Reports.TraceSheets(made, true).Single();
+        sheet.Rows.Count.ShouldBe(3 + 3); // title, blank, headings, then 1 made and 2 used
+        WorkbookWriter.Write(Reports.TraceSheets(made, false), false).Length.ShouldBeGreaterThan(500);
     }
 }

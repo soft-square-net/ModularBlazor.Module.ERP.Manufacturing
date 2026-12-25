@@ -1,3 +1,4 @@
+using ModularBlazor.Module.ERP.Manufacturing.UseCases.Ledger;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Warehouses;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.WorkOrders;
 
@@ -19,6 +20,8 @@ public static class WorkOrderEndpoints
     public sealed record IssueBody(int Version, IReadOnlyList<IssueInput> Lines, DateOnly? Date);
 
     /// <param name="Batch">The finished item's batch if it is tracked by batch, with <paramref name="Expiry"/>; <paramref name="Serials"/> if tracked by serial number.</param>
+    public sealed record TimeBody(int Version, IReadOnlyList<OperationTime> Lines);
+
     public sealed record ReceiveBody(int Version, decimal Quantity, string? Batch, DateOnly? Expiry, string? Serials, DateOnly? Date);
 
     public static void Map(IEndpointRouteBuilder group)
@@ -33,6 +36,8 @@ public static class WorkOrderEndpoints
         group.MapPost("/{company}/{id:int}/issue", IssueAsync).RequirePermission(ManufacturingPermissions.OrdersProduce).WithName("Manufacturing_IssueMaterials");
         group.MapPost("/{company}/{id:int}/receive", ReceiveAsync).RequirePermission(ManufacturingPermissions.OrdersProduce).WithName("Manufacturing_ReceiveGoods");
         group.MapPost("/{company}/{id:int}/complete", CompleteAsync).RequirePermission(ManufacturingPermissions.OrdersProduce).WithName("Manufacturing_CompleteOrder");
+        group.MapPost("/{company}/{id:int}/time", BookTimeAsync).RequirePermission(ManufacturingPermissions.OrdersProduce).WithName("Manufacturing_BookTime");
+        group.MapPost("/{company}/{id:int}/ledger", SendToLedgerAsync).RequirePermission(ManufacturingPermissions.OrdersProduce).WithName("Manufacturing_SendOrderToLedger");
         group.MapPost("/{company}/{id:int}/cancel", CancelAsync).RequirePermission(ManufacturingPermissions.OrdersWrite).WithName("Manufacturing_CancelOrder");
     }
 
@@ -65,6 +70,12 @@ public static class WorkOrderEndpoints
 
     private static async Task<Results<Ok<WorkOrderDto>, ProblemHttpResult>> ReceiveAsync(string company, int id, ReceiveBody b, ISender sender, CancellationToken ct) =>
         (await sender.Send(new ReceiveGoodsCommand(company, id, b.Version, b.Quantity, b.Batch, b.Expiry, b.Serials, b.Date), ct)).ToOkResult();
+
+    private static async Task<Results<Ok<WorkOrderDto>, ProblemHttpResult>> BookTimeAsync(string company, int id, TimeBody b, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new BookTimeCommand(company, id, b.Version, b.Lines), ct)).ToOkResult();
+
+    private static async Task<Results<Ok<WorkOrderDto>, ProblemHttpResult>> SendToLedgerAsync(string company, int id, OrderVersionBody b, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new SendOrderToLedgerCommand(company, id, b.Version), ct)).ToOkResult();
 
     private static async Task<Results<Ok<WorkOrderDto>, ProblemHttpResult>> CompleteAsync(string company, int id, OrderVersionBody b, ISender sender, CancellationToken ct) =>
         (await sender.Send(new MoveWorkOrderCommand(company, id, b.Version, WorkOrderStep.Complete), ct)).ToOkResult();

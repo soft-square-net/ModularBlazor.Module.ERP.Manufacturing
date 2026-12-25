@@ -204,4 +204,57 @@ public sealed class WorkOrdersPageTests : ManufacturingTestContext
         Api.Bodies["POST /api/erp-manufacturing/orders/HQ/9/complete"].ShouldContain("\"version\":8");
         page.FindAll("#rp-issue-form, #rp-receive-form, #rp-cancel").Count.ShouldBe(0);
     }
+
+    // ---- M4 ----
+
+    [Fact]
+    public void BookingTimePostsTheMinutesOfEachOperationAndTheCardShowsWhatWasWorked()
+    {
+        Api.Answers["GET /api/erp-manufacturing/orders/HQ/9"] = FakeApi.Order("in-progress", 8, issued: 525);
+        Api.Answers["POST /api/erp-manufacturing/orders/HQ/9/time"] = FakeApi.Order("in-progress", 9, issued: 525);
+        var page = Render();
+        Open(page);
+
+        page.Find("#rp-time-1").GetAttribute("value").ShouldBe("240"); // what was booked, not the plan
+        page.Find("#rp-time-1").Change("250");
+        page.Find("#rp-time-form").Submit();
+        page.WaitForAssertion(() => Api.Bodies.ContainsKey("POST /api/erp-manufacturing/orders/HQ/9/time").ShouldBeTrue());
+
+        var body = Api.Bodies["POST /api/erp-manufacturing/orders/HQ/9/time"];
+        body.ShouldContain("\"version\":8");
+        body.ShouldContain("\"lineNumber\":1");
+        body.ShouldContain("\"minutes\":250");
+        page.Find("#rp-order-actual-operations").TextContent.ShouldContain("480.00");
+    }
+
+    [Fact]
+    public void ACompletedOrderShowsItsVarianceAndWhereItsEntryStandsAndARefusedOneCanBeSentAgain()
+    {
+        Api.Answers["GET /api/erp-manufacturing/orders/HQ/9"] = FakeApi.Order("completed", 9, issued: 525, received: 250, ledger: "rejected", ledgerReason: "No posting rule for production-completion.");
+        Api.Answers["POST /api/erp-manufacturing/orders/HQ/9/ledger"] = FakeApi.Order("completed", 10, issued: 525, received: 250, ledger: "pending");
+        var page = Render();
+        Open(page);
+
+        page.Find("#rp-order-materials-variance").TextContent.ShouldContain("-300.00");
+        page.Find("#rp-order-operations-variance").TextContent.ShouldContain("30.00");
+        page.Find("#rp-order-ledger").TextContent.ShouldContain("No posting rule for production-completion.");
+        page.FindAll("#rp-time-form").Count.ShouldBe(0); // nothing more is booked once completed
+
+        page.Find("#rp-ledger-send").Click();
+        page.WaitForAssertion(() => page.Find("#rp-order-ledger").GetAttribute("data-status").ShouldBe("pending"));
+
+        Api.Bodies["POST /api/erp-manufacturing/orders/HQ/9/ledger"].ShouldContain("\"version\":9");
+        page.FindAll("#rp-ledger-send").Count.ShouldBe(0); // waiting for the answer
+    }
+
+    [Fact]
+    public void ABookedOrderOffersNoSendButton()
+    {
+        Api.Answers["GET /api/erp-manufacturing/orders/HQ/9"] = FakeApi.Order("completed", 9, issued: 525, received: 250, ledger: "posted");
+        var page = Render();
+        Open(page);
+
+        page.Find("#rp-order-ledger").TextContent.ShouldContain("JE-1");
+        page.FindAll("#rp-ledger-send").Count.ShouldBe(0);
+    }
 }

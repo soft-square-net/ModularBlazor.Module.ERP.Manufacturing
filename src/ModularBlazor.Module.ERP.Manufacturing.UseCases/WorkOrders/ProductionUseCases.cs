@@ -83,7 +83,7 @@ public sealed class ReceiveGoodsHandler(
 /// Inventory's answer to a request: the order keeps what became of it and, if posted, the moves and what they were worth. It only changes the tracked order
 /// (the platform saves with the inbox record); a request this order does not have, or already has the answer of, changes nothing.
 /// </summary>
-public sealed class ProductionAnsweredHandler(IRepository<WorkOrder> orders, TimeProvider clock) : IIntegrationEventHandler
+public sealed class ProductionAnsweredHandler(IRepository<WorkOrder> orders, IReadRepository<CompanyCopy> companies, IIntegrationEvents events, TimeProvider clock) : IIntegrationEventHandler
 {
     public async Task HandleAsync(IntegrationEnvelope envelope, CancellationToken ct)
     {
@@ -92,6 +92,31 @@ public sealed class ProductionAnsweredHandler(IRepository<WorkOrder> orders, Tim
         if (colon <= 0 || string.IsNullOrWhiteSpace(answer.CompanyCode) || !int.TryParse(answer.RequestId![(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var number)) return;
         var company = Rules.ItemCode(answer.CompanyCode);
         if (await orders.FirstOrDefaultAsync(new WorkOrderByNumberSpec(company, answer.RequestId[..colon]), ct) is not { } order) return; // an answer to another module's request
+        var wasCompleted = order.Status == WorkOrderStatus.Completed;
         order.Answer(number, answer.Posted, answer.DocumentNumber, answer.Reason, [.. (answer.Moves ?? []).Select(m => new MoveAnswer(m.ItemCode, m.Lot, m.Quantity, m.Value))], clock.GetUtcNow());
+        // The last goods received complete the order: its entry for the operations goes to Finance with the same save as the answer.
+        if (!wasCompleted && order.Status == WorkOrderStatus.Completed && await companies.FirstOrDefaultAsync(new CompanyByCodeSpec(company), ct) is { } copy)
+            Ledger.LedgerRequests.SendIfAny(events, order, copy.BaseCurrency);
+    }
+}
+
+public sealed record OperationTime(int LineNumber, decimal Minutes);
+
+public sealed record BookTimeCommand(string Company, int Id, int Version, IReadOnlyList<OperationTime> Lines) : ICommand<Result<WorkOrderDto>>;
+
+public sealed class BookTimeHandler(
+    IRepository<WorkOrder> orders, IReadRepository<Bom> boms, IReadRepository<WarehouseCopy> warehouses, IReadRepository<ItemCopy> items, IReadRepository<ItemCostCopy> costs,
+    CompanyDirectory companies) : ICommandHandler<BookTimeCommand, Result<WorkOrderDto>>
+{
+    public async ValueTask<Result<WorkOrderDto>> Handle(BookTimeCommand command, CancellationToken ct)
+    {
+        var company = await companies.FindAsync(command.Company, ct);
+        if (!company.IsSuccess) return company.As<CompanyCopy, WorkOrderDto>();
+        var order = await orders.FirstOrDefaultAsync(new WorkOrderByIdSpec(company.Value.Code, command.Id), ct);
+        if (order is null) return Result<WorkOrderDto>.NotFound($"There is no work order {command.Id} in {command.Company}.");
+        if (order.Version != command.Version) return Result<WorkOrderDto>.Conflict(Stale.Message($"The work order {order.Number}"));
+        order.BookTime([.. command.Lines.Select(l => (l.LineNumber, l.Minutes))]);
+        await orders.UpdateAsync(order, ct);
+        return await new WorkOrderReader(items, costs, warehouses, boms).DtoAsync(order, company.Value, ct);
     }
 }
