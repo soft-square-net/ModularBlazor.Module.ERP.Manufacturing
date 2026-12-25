@@ -236,6 +236,7 @@ public sealed class MoveWorkOrderHandler(
             // A move the order's state or its bill does not allow conflicts with how things stand; a bad value (no reason, no components) stays a bad request.
             return Result<WorkOrderDto>.Conflict(ex.Message);
         }
+        OrderEvents.Publish(events, order, company.Value.BaseCurrency);
         await orders.UpdateAsync(order, ct);
         return await new WorkOrderReader(items, costs, warehouses, boms).DtoAsync(order, company.Value, ct);
     }

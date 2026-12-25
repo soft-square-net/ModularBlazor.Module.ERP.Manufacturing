@@ -515,6 +515,13 @@ public sealed class OrdersWithLotSpec : Specification<WorkOrder>
         Query.Where(o => o.CompanyCode == company && o.Moves.Any(m => m.ItemCode == item && m.Lot == lot)).OrderBy(o => o.Id).Include(o => o.Moves).AsNoTracking();
 }
 
+/// <summary>The orders of a company that have left draft, with their lines (to send them to Reporting again).</summary>
+public sealed class OrdersToReplaySpec : Specification<WorkOrder>
+{
+    public OrdersToReplaySpec(string company) =>
+        Query.Where(o => o.CompanyCode == company && o.Status != WorkOrderStatus.Draft).OrderBy(o => o.Id).Include(o => o.Components).Include(o => o.Operations).AsNoTracking();
+}
+
 public sealed class WorkOrderByNumberSpec : SingleResultSpecification<WorkOrder>
 {
     public WorkOrderByNumberSpec(string company, string number) =>

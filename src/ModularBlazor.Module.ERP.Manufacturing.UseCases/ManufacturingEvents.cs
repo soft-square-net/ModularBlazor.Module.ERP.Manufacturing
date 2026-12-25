@@ -24,6 +24,9 @@ public static class ManufacturingEvents
     public const string ReceiptRequested = "erp-manufacturing.receipt-requested.v1";
 
     /// <summary>Published to Finance (the completion entry of an order); Finance answers with the two events after it.</summary>
+    /// <summary>Published after an order moves (totals only), for Reporting's production tile.</summary>
+    public const string OrderChanged = "erp-manufacturing.order-changed.v1";
+
     public const string PostingRequested = "erp-manufacturing.posting-requested.v1";
 
     public const string EntryPosted = "erp-finance.entry-posted.v1";

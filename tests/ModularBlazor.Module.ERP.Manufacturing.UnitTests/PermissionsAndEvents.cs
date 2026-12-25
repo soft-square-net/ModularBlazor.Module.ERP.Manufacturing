@@ -7,7 +7,7 @@ public sealed class PermissionsAndEvents
     [Fact]
     public void ThePermissionsAreUnderThePrefix()
     {
-        ManufacturingPermissions.All.Select(p => p.Name).ShouldBe(["erp-manufacturing.read", "erp-manufacturing.boms.read", "erp-manufacturing.boms.write", "erp-manufacturing.boms.approve", "erp-manufacturing.orders.read", "erp-manufacturing.orders.write", "erp-manufacturing.orders.produce", "erp-manufacturing.reports.read", "erp-manufacturing.reports.export"]);
+        ManufacturingPermissions.All.Select(p => p.Name).ShouldBe(["erp-manufacturing.read", "erp-manufacturing.boms.read", "erp-manufacturing.boms.write", "erp-manufacturing.boms.approve", "erp-manufacturing.orders.read", "erp-manufacturing.orders.write", "erp-manufacturing.orders.produce", "erp-manufacturing.replay", "erp-manufacturing.reports.read", "erp-manufacturing.reports.export"]);
         ManufacturingPermissions.All.ShouldAllBe(p => p.Name.StartsWith("erp-manufacturing."));
     }
 

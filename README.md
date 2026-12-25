@@ -2,9 +2,9 @@
 
 Manufacturing for the ModularBlazor ERP: bills of materials and work orders, with stock moved through Inventory. See `erp-architecture-plan.md`, phase 14 (slices M0 to M6).
 
-**Status: M4 (module version 0.5.0).** Bills of materials and work orders, the stock moves through Inventory, and costing (time worked, variance, the completion entry in Finance, the batch trace, Excel): its own copies of MasterData's companies and items and of Inventory's last cost per item (`erp-inventory.stock-posted.v1`) and warehouses (`erp-inventory.warehouse-changed.v1`), nine permissions, the dashboard (header only), the bills, the orders and the reports. **Needs Inventory 0.3.0** (it makes the stock documents).
+**Status: M5 (module version 0.6.0): orders are published to Reporting (`erp-manufacturing.order-changed.v1`) for its production tile, and `POST replay/{company}` sends them again.** M4: Bills of materials and work orders, the stock moves through Inventory, and costing (time worked, variance, the completion entry in Finance, the batch trace, Excel): its own copies of MasterData's companies and items and of Inventory's last cost per item (`erp-inventory.stock-posted.v1`) and warehouses (`erp-inventory.warehouse-changed.v1`), nine permissions, the dashboard (header only), the bills, the orders and the reports. **Needs Inventory 0.3.0** (it makes the stock documents).
 
-- **API** (`/api/erp-manufacturing`): `dashboard/{company}` (header only until M5) and `items?search=&usableOnly=` (up to 500 items, by code) need `erp-manufacturing.read`. The bills (`boms`) need `erp-manufacturing.boms.read` to look, `.write` to write, copy, submit, reopen and delete, and `.approve` to approve or reject:
+- **API** (`/api/erp-manufacturing`): `dashboard/{company}` (header only) and `items?search=&usableOnly=` (up to 500 items, by code) need `erp-manufacturing.read`. The bills (`boms`) need `erp-manufacturing.boms.read` to look, `.write` to write, copy, submit, reopen and delete, and `.approve` to approve or reject:
 
   | Call | Does |
   | --- | --- |
@@ -45,6 +45,7 @@ Manufacturing for the ModularBlazor ERP: bills of materials and work orders, wit
   - **Receive.** The order is in progress; at most what is still to make; and **no more finished goods than the materials issued so far cover** (the share received, times each component's quantity, must be issued). The unit cost is *the value issued so far spread over the units it makes (with everything issued, over the order's quantity), plus the operations' planned cost per unit*, rounded to six decimals, so a first partial receipt is not cheaper than the last; Inventory books the goods in at that cost (so Inventory's last cost of the finished item follows). A finished item tracked by batch needs a batch (and an expiry date if it expires); one tracked by serial number needs its serial numbers, one per unit. When the received quantity reaches the order's quantity the order is **completed**; to stop short, *Complete* it once some goods are received.
   - **Cancel** is only for an order nothing was issued for and with no request waiting; once materials are issued the order goes on or is completed.
   - **Still not built:** giving unused components back (a reversal of Inventory's issue document on its screen does it, but Manufacturing does not hear of it yet) and locations other than `MAIN`.
+- **Order events and replay (M5).** After each move that changes an order (release, cancel, complete, an answer from Inventory, time booked) the module publishes `erp-manufacturing.order-changed.v1`, in the same save: company, order number, item, quantity, status, received quantity, materials issued, operations worked, currency, completion day and the order's version. Totals only: never a line, a lot or a person; a draft publishes nothing. Reporting keeps one row per order (a newer version replaces it) for its *Production* tile. `POST /api/erp-manufacturing/replay/{company}` (needs `erp-manufacturing.replay`) sends every order that has left draft again, for a Reporting added later; it changes nothing here.
 - **Costing (M4).**
   - **Time worked.** `POST orders/{company}/{id}/time` `{ version, lines: [{ lineNumber, minutes }] }` (needs `orders.produce`) books the minutes really worked per operation on a released or in-progress order, replacing what was typed before; the cost is the minutes at the order's rate per hour. Nothing typed in is nothing booked (the plan is not assumed).
   - **The plan is frozen when the order is released:** the components' quantity at each item's average cost then (`plannedMaterials`; unknown if some item had no cost yet) and the operations as copied from the bill. A later cost change never alters it.
@@ -69,7 +70,7 @@ Manufacturing for the ModularBlazor ERP: bills of materials and work orders, wit
 | M2 **Built (local)** | Work orders: copy the active bill scaled to the quantity on release; statuses |
 | M3 **Done** | Issue and receive through Inventory (request events; Inventory answers with cost); Finance posting |
 | M4 **Built (local)** | Cost per order, time worked, variance, the completion entry, trace, Excel |
-| M5 | A tile on Reporting's dashboard through an event; replay |
+| M5 **Built (local)** | A tile on Reporting's dashboard through an event; replay |
 | M6 | Run in the Suite end to end |
 
 Assumed until answered: one-level bills, no MRP, no subcontracting, no by-products, no standard costing, cost taken from Inventory.

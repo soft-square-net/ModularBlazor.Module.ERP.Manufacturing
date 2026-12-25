@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Manufacturing",
-    "description": "ERP manufacturing: bills of materials and work orders, stock moves through Inventory. M4: bills of materials, work orders, issue and receive through Inventory, costing and reports.",
-    "version": "0.5.0"
+    "description": "ERP manufacturing: bills of materials and work orders, stock moves through Inventory. M5: bills of materials, work orders, issue and receive through Inventory, costing and reports, and order events for Reporting.",
+    "version": "0.6.0"
   },
   "servers": [
     {
@@ -1041,6 +1041,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkOrderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/replay/{company}": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_Replay",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayDto"
                 }
               }
             }
@@ -2173,6 +2203,22 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ReplayDto": {
+        "required": [
+          "company",
+          "orders"
+        ],
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

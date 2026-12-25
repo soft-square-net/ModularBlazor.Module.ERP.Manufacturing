@@ -349,7 +349,7 @@ public sealed class WorkOrderTests(PostgreSqlDatabase database) : IClassFixture<
         await AnswerAsync(c, new ProductionAnswered("HQ", $"{order.Number}:1", order.Number, "issue", true, "ISS-1", null, [new("PAPER", paperLot, 210m, 630m), new("INK", "", 2.5m, 20m)]));
         var running = await ReloadAsync(c, order);
         if (minutes is { } m)
-            running = (await new BookTimeHandler(Repo<WorkOrder>(c), Repo<Bom>(c), Repo<WarehouseCopy>(c), Repo<ItemCopy>(c), Repo<ItemCostCopy>(c), Companies(c))
+            running = (await new BookTimeHandler(Repo<WorkOrder>(c), Repo<Bom>(c), Repo<WarehouseCopy>(c), Repo<ItemCopy>(c), Repo<ItemCostCopy>(c), Companies(c), Events(c))
                 .Handle(new BookTimeCommand("HQ", order.Id, running.Version, [new OperationTime(1, m)]), Ct)).Value;
         await ReceiveAsync(c, running, 100);
         await AnswerAsync(c, new ProductionAnswered("HQ", $"{order.Number}:2", order.Number, "receipt", true, "RCV-1", null, [new("BOOK", finishedLot, 100m, 830m)]));
@@ -374,14 +374,14 @@ public sealed class WorkOrderTests(PostgreSqlDatabase database) : IClassFixture<
         await context.SaveChangesAsync(Ct);
 
         var order = await ReleasedAsync(context, bomId);
-        var booked = (await new BookTimeHandler(Repo<WorkOrder>(context), Repo<Bom>(context), Repo<WarehouseCopy>(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Companies(context))
+        var booked = (await new BookTimeHandler(Repo<WorkOrder>(context), Repo<Bom>(context), Repo<WarehouseCopy>(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Companies(context), Events(context))
             .Handle(new BookTimeCommand("HQ", order.Id, order.Version, [new OperationTime(1, 100m)]), Ct)).Value;
 
         noCost.PlannedMaterials.ShouldBeNull();
         order.PlannedMaterials.ShouldBe(8420m); // 210 x 40 + 2.5 x 8
         booked.Operations.Single().ShouldSatisfyAllConditions(o => o.ActualMinutes.ShouldBe(100m), o => o.ActualCost.ShouldBe(200m), o => o.Cost.ShouldBe(180m));
         booked.ActualOperationsCost.ShouldBe(200m);
-        await Should.ThrowAsync<DomainException>(async () => await new BookTimeHandler(Repo<WorkOrder>(context), Repo<Bom>(context), Repo<WarehouseCopy>(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Companies(context))
+        await Should.ThrowAsync<DomainException>(async () => await new BookTimeHandler(Repo<WorkOrder>(context), Repo<Bom>(context), Repo<WarehouseCopy>(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Companies(context), Events(context))
             .Handle(new BookTimeCommand("HQ", order.Id, booked.Version, [new OperationTime(1, -5m)]), Ct));
     }
 
@@ -485,5 +485,46 @@ public sealed class WorkOrderTests(PostgreSqlDatabase database) : IClassFixture<
         var sheet = Reports.TraceSheets(made, true).Single();
         sheet.Rows.Count.ShouldBe(3 + 3); // title, blank, headings, then 1 made and 2 used
         WorkbookWriter.Write(Reports.TraceSheets(made, false), false).Length.ShouldBeGreaterThan(500);
+    }
+
+    // ---- M5: order-changed events and replay ----
+
+    [Fact]
+    public async Task EveryMoveOfAnOrderPublishesItsTotalsWithItsVersionAndADraftPublishesNothing()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo18");
+        await using var _ = context;
+        context.Add(ItemCostCopy.Create("HQ", "INK", 8m, new DateOnly(2027, 3, 1)));
+        await context.SaveChangesAsync(Ct);
+        var draft = (await CreateAsync(context, Input(bomId))).Value;
+        (await PublishedAsync<OrderChanged>(context, ManufacturingEvents.OrderChanged)).ShouldBeEmpty();
+        var done = await FinishedAsync(context, bomId);
+
+        var sent = await PublishedAsync<OrderChanged>(context, ManufacturingEvents.OrderChanged);
+        var mine = sent.Where(e => e.Number == done.Number).ToList();
+
+        mine.Select(e => e.Status).ShouldBe(["released", "in-progress", "in-progress", "completed"]); // release, issue answer, time booked, the last receipt answer
+        mine.Select(e => e.Version).ShouldBe([.. mine.Select(e => e.Version).OrderBy(v => v)]);
+        mine.Select(e => e.Version).Distinct().Count().ShouldBe(mine.Count);
+        var last = mine[^1];
+        (last.CompanyCode, last.Currency, last.IssuedMaterials, last.ActualOperations, last.ReceivedQuantity, last.Quantity).ShouldBe(("HQ", "EGP", 650m, 200m, 100m, 100m));
+        last.CompletedOn.ShouldBe(new DateOnly(2027, 3, 15));
+    }
+
+    [Fact]
+    public async Task TheReplaySendsEveryOrderThatLeftDraftOnceAndChangesNothing()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo19");
+        await using var _ = context;
+        await CreateAsync(context, Input(bomId)); // a draft stays home
+        var released = await ReleasedAsync(context, bomId);
+        var before = (await PublishedAsync<OrderChanged>(context, ManufacturingEvents.OrderChanged)).Count;
+
+        var result = (await new ReplayHandler(Repo<WorkOrder>(context), Companies(context), Events(context)).Handle(new ReplayCommand("hq"), Ct)).Value;
+
+        result.ShouldBe(new ReplayDto("HQ", 1));
+        var sent = await PublishedAsync<OrderChanged>(context, ManufacturingEvents.OrderChanged);
+        sent.Count.ShouldBe(before + 1);
+        sent[^1].ShouldSatisfyAllConditions(e => e.Number.ShouldBe(released.Number), e => e.Status.ShouldBe("released"), e => e.Version.ShouldBe(released.Version));
     }
 }

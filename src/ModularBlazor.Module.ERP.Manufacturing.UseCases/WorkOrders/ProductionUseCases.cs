@@ -95,8 +95,9 @@ public sealed class ProductionAnsweredHandler(IRepository<WorkOrder> orders, IRe
         var wasCompleted = order.Status == WorkOrderStatus.Completed;
         order.Answer(number, answer.Posted, answer.DocumentNumber, answer.Reason, [.. (answer.Moves ?? []).Select(m => new MoveAnswer(m.ItemCode, m.Lot, m.Quantity, m.Value))], clock.GetUtcNow());
         // The last goods received complete the order: its entry for the operations goes to Finance with the same save as the answer.
-        if (!wasCompleted && order.Status == WorkOrderStatus.Completed && await companies.FirstOrDefaultAsync(new CompanyByCodeSpec(company), ct) is { } copy)
-            Ledger.LedgerRequests.SendIfAny(events, order, copy.BaseCurrency);
+        if (await companies.FirstOrDefaultAsync(new CompanyByCodeSpec(company), ct) is not { } copy) return;
+        OrderEvents.Publish(events, order, copy.BaseCurrency);
+        if (!wasCompleted && order.Status == WorkOrderStatus.Completed) Ledger.LedgerRequests.SendIfAny(events, order, copy.BaseCurrency);
     }
 }
 
@@ -106,7 +107,7 @@ public sealed record BookTimeCommand(string Company, int Id, int Version, IReadO
 
 public sealed class BookTimeHandler(
     IRepository<WorkOrder> orders, IReadRepository<Bom> boms, IReadRepository<WarehouseCopy> warehouses, IReadRepository<ItemCopy> items, IReadRepository<ItemCostCopy> costs,
-    CompanyDirectory companies) : ICommandHandler<BookTimeCommand, Result<WorkOrderDto>>
+    CompanyDirectory companies, IIntegrationEvents events) : ICommandHandler<BookTimeCommand, Result<WorkOrderDto>>
 {
     public async ValueTask<Result<WorkOrderDto>> Handle(BookTimeCommand command, CancellationToken ct)
     {
@@ -116,6 +117,7 @@ public sealed class BookTimeHandler(
         if (order is null) return Result<WorkOrderDto>.NotFound($"There is no work order {command.Id} in {command.Company}.");
         if (order.Version != command.Version) return Result<WorkOrderDto>.Conflict(Stale.Message($"The work order {order.Number}"));
         order.BookTime([.. command.Lines.Select(l => (l.LineNumber, l.Minutes))]);
+        OrderEvents.Publish(events, order, company.Value.BaseCurrency);
         await orders.UpdateAsync(order, ct);
         return await new WorkOrderReader(items, costs, warehouses, boms).DtoAsync(order, company.Value, ct);
     }
