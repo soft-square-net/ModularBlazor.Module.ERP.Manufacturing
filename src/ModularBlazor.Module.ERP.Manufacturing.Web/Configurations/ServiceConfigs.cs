@@ -7,6 +7,7 @@ using ModularBlazor.Module.ERP.Manufacturing.UseCases;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Companies;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Items;
 using ModularBlazor.Module.ERP.Manufacturing.UseCases.Warehouses;
+using ModularBlazor.Module.ERP.Manufacturing.UseCases.WorkOrders;
 
 namespace ModularBlazor.Module.ERP.Manufacturing.Web.Configurations;
 
@@ -23,6 +24,7 @@ public static class ServiceConfigs
         services.AddIntegrationHandler<CompanyChangedHandler>(ManufacturingEvents.CompanyChanged);
         services.AddIntegrationHandler<ItemChangedHandler>(ManufacturingEvents.ItemChanged);
         services.AddIntegrationHandler<StockPostedHandler>(ManufacturingEvents.StockPosted);
+        services.AddIntegrationHandler<ProductionAnsweredHandler>(ManufacturingEvents.ProductionAnswered);
         services.AddIntegrationHandler<WarehouseChangedHandler>(ManufacturingEvents.WarehouseChanged);
 
         services.AddMediatorSourceGen();

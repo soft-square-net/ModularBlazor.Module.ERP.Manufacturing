@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Contracts.Messaging;
 using soft.square.net.WebApi.Contracts.Security;
 using soft.square.net.WebApi.Data;
+using soft.square.net.WebApi.Data.Messaging;
+using System.Text.Json;
 using soft.square.net.WebApi.SharedKernel;
 using ModularBlazor.Module.ERP.Manufacturing.Core.BomAggregate;
 using ModularBlazor.Module.ERP.Manufacturing.Core.CompanyAggregate;
@@ -216,5 +218,117 @@ public sealed class WorkOrderTests(PostgreSqlDatabase database) : IClassFixture<
 
         all.Select(w => (w.Code, w.NameEn, w.IsActive)).ShouldBe([("MAIN", "Main store", true), ("OLD", "Old", false)]);
         active.Select(w => w.Code).ShouldBe(["MAIN"]);
+    }
+
+    // ---- M3: requests to Inventory and its answers ----
+
+    private static IntegrationEvents<ManufacturingDbContext> Events(ManufacturingDbContext c) =>
+        new(c, new IntegrationEventContext(), new IntegrationEventsSettings<ManufacturingDbContext>(new IntegrationEventsOptions { Source = "erp-manufacturing" }));
+
+    private static async Task<WorkOrderDto> ReleasedAsync(ManufacturingDbContext c, int bomId, decimal quantity = 100)
+    {
+        var made = (await CreateAsync(c, Input(bomId, quantity))).Value;
+        return (await MoveAsync(c, made, WorkOrderStep.Release)).Value;
+    }
+
+    private static Task<Result<WorkOrderDto>> IssueAsync(ManufacturingDbContext c, WorkOrderDto order, params IssueInput[] lines) =>
+        new IssueMaterialsHandler(Repo<WorkOrder>(c), Repo<Bom>(c), Repo<WarehouseCopy>(c), Repo<ItemCopy>(c), Repo<ItemCostCopy>(c), Companies(c), Events(c), new Access("cy"), new Clock())
+            .Handle(new IssueMaterialsCommand(order.CompanyCode, order.Id, order.Version, lines, null), Ct).AsTask();
+
+    private static Task<Result<WorkOrderDto>> ReceiveAsync(ManufacturingDbContext c, WorkOrderDto order, decimal quantity) =>
+        new ReceiveGoodsHandler(Repo<WorkOrder>(c), Repo<Bom>(c), Repo<WarehouseCopy>(c), Repo<ItemCopy>(c), Repo<ItemCostCopy>(c), Companies(c), Events(c), new Access("cy"), new Clock())
+            .Handle(new ReceiveGoodsCommand(order.CompanyCode, order.Id, order.Version, quantity, null, null, null, null), Ct).AsTask();
+
+    /// <summary>Inventory's answer arriving as the inbox delivers it: the handler changes the tracked order and the platform saves.</summary>
+    private static async Task AnswerAsync(ManufacturingDbContext c, ProductionAnswered answer)
+    {
+        c.ChangeTracker.Clear();
+        var envelope = new IntegrationEnvelope(Guid.NewGuid(), ManufacturingEvents.ProductionAnswered, "t", "answer", DateTimeOffset.UnixEpoch, "x", "erp-inventory",
+            JsonSerializer.SerializeToElement(answer, IntegrationEnvelope.JsonOptions));
+        await new ProductionAnsweredHandler(Repo<WorkOrder>(c), new Clock()).HandleAsync(envelope, Ct);
+        await c.SaveChangesAsync(Ct);
+        c.ChangeTracker.Clear();
+    }
+
+    private static async Task<List<T>> PublishedAsync<T>(ManufacturingDbContext c, string type) =>
+        [.. (await c.Set<OutboxMessage>().Where(m => m.TenantId == c.CurrentTenantId && m.Type == type).ToListAsync(Ct))
+            .Select(m => JsonSerializer.Deserialize<IntegrationEnvelope>(m.Envelope, IntegrationEnvelope.JsonOptions)!.DataAs<T>())];
+
+    [Fact]
+    public async Task AnIssuePublishesTheRequestWithTheOrdersWarehouseAndKeepsItPendingUntilInventoryAnswers()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo8");
+        await using var _ = context;
+        var order = await ReleasedAsync(context, bomId);
+
+        var asked = (await IssueAsync(context, order, new IssueInput("paper", 100), new IssueInput("INK", 2.5m))).Value;
+
+        var sent = (await PublishedAsync<IssueRequested>(context, ManufacturingEvents.IssueRequested)).Single();
+        (sent.CompanyCode, sent.RequestId, sent.OrderNumber, sent.WarehouseCode).ShouldBe(("HQ", $"{order.Number}:1", order.Number, "MAIN"));
+        sent.Lines.Select(l => (l.ItemCode, l.Quantity)).ShouldBe([("PAPER", 100m), ("INK", 2.5m)]);
+        asked.HasPendingRequest.ShouldBeTrue();
+        asked.Requests.Single().ShouldSatisfyAllConditions(r => r.Status.ShouldBe("pending"), r => r.Kind.ShouldBe("issue"), r => r.Summary.ShouldBe("PAPER 100, INK 2.5"));
+        await Should.ThrowAsync<DomainException>(async () => await IssueAsync(context, asked, new IssueInput("PAPER", 1))); // one request waits at a time
+    }
+
+    [Fact]
+    public async Task APostedAnswerMovesTheOrderToInProgressWithTheIssuedQuantityAndValueAndARefusedOneKeepsTheReason()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo9");
+        await using var _ = context;
+        var order = await ReleasedAsync(context, bomId);
+        await Should.ThrowAsync<DomainException>(async () => await IssueAsync(context, order, new IssueInput("PAPER", 500))); // more than the order needs
+
+        var first = (await IssueAsync(context, order, new IssueInput("PAPER", 210))).Value;
+        await AnswerAsync(context, new ProductionAnswered("HQ", $"{order.Number}:1", order.Number, "issue", false, null, "PAPER has 5 at MAIN in MAIN, not enough for 210.", []));
+        var get = new GetWorkOrderHandler(Repo<WorkOrder>(context), Companies(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Repo<WarehouseCopy>(context), Repo<Bom>(context));
+        var refused = (await get.Handle(new GetWorkOrderQuery("HQ", order.Id), Ct)).Value;
+
+        var second = (await IssueAsync(context, refused, new IssueInput("PAPER", 210))).Value;
+        await AnswerAsync(context, new ProductionAnswered("HQ", $"{order.Number}:2", order.Number, "issue", true, "ISS-2027-000007", null, [new ProductionMoved("PAPER", "", 210m, 630m)]));
+        var posted = (await get.Handle(new GetWorkOrderQuery("HQ", order.Id), Ct)).Value;
+
+        first.Requests.Single().Number.ShouldBe(1);
+        (refused.Status, refused.HasPendingRequest, refused.Requests.Single().Status, refused.Requests.Single().Reason).ShouldBe(("released", false, "refused", "PAPER has 5 at MAIN in MAIN, not enough for 210."));
+        second.Requests.Select(r => r.Number).ShouldBe([1, 2]);
+        (posted.Status, posted.HasPendingRequest, posted.Version).ShouldBe(("in-progress", false, second.Version + 1));
+        var paper = posted.Components.Single(c => c.ItemCode == "PAPER");
+        (paper.IssuedQuantity, paper.IssuedValue, paper.Remaining).ShouldBe((210m, 630m, 0m));
+        posted.Requests[1].DocumentNumber.ShouldBe("ISS-2027-000007");
+        posted.IssuedMaterialsValue.ShouldBe(630m);
+    }
+
+    [Fact]
+    public async Task AReceiptRequestCarriesTheUnitCostAndTheOrderIsCompletedWhenAllIsReceived()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo10");
+        await using var _ = context;
+        var order = await ReleasedAsync(context, bomId);
+        await IssueAsync(context, order, new IssueInput("PAPER", 210), new IssueInput("INK", 2.5m));
+        await AnswerAsync(context, new ProductionAnswered("HQ", $"{order.Number}:1", order.Number, "issue", true, "ISS-1", null, [new("PAPER", "", 210m, 630m), new("INK", "", 2.5m, 20m)]));
+        var get = new GetWorkOrderHandler(Repo<WorkOrder>(context), Companies(context), Repo<ItemCopy>(context), Repo<ItemCostCopy>(context), Repo<WarehouseCopy>(context), Repo<Bom>(context));
+        var running = (await get.Handle(new GetWorkOrderQuery("HQ", order.Id), Ct)).Value;
+
+        var asked = (await ReceiveAsync(context, running, 100)).Value;
+        await AnswerAsync(context, new ProductionAnswered("HQ", $"{order.Number}:2", order.Number, "receipt", true, "RCV-1", null, [new("BOOK", "", 100m, 830m)]));
+        var done = (await get.Handle(new GetWorkOrderQuery("HQ", order.Id), Ct)).Value;
+
+        var sent = (await PublishedAsync<ReceiptRequested>(context, ManufacturingEvents.ReceiptRequested)).Single();
+        sent.Lines.Single().ShouldBe(new ReceiptLine("BOOK", 100m, 8.3m)); // (630 + 20 + 180 for the printing) / 100
+        (asked.UnitCost, asked.HasPendingRequest).ShouldBe((8.3m, true));
+        (done.Status, done.ReceivedQuantity, done.ReceivedValue).ShouldBe(("completed", 100m, 830m));
+    }
+
+    [Fact]
+    public async Task ACompletedOrReleasedOrderIsNotCancelledWhileARequestWaitsAndMoreThanIsStillToMakeIsRefused()
+    {
+        var (context, bomId) = await SeededAsync(database, "wo11");
+        await using var _ = context;
+        var order = await ReleasedAsync(context, bomId);
+        var asked = (await IssueAsync(context, order, new IssueInput("PAPER", 10))).Value;
+
+        (await MoveAsync(context, asked, WorkOrderStep.Cancel, "stop")).Status.ShouldBe(ResultStatus.Conflict);
+        await Should.ThrowAsync<DomainException>(async () => await ReceiveAsync(context, asked, 1)); // not in progress yet
+        (await context.WorkOrders.CountAsync(o => o.Id == order.Id, Ct)).ShouldBe(1);
     }
 }

@@ -14,6 +14,13 @@ public static class WorkOrderEndpoints
 
     public sealed record CancelBody(int Version, string? Reason);
 
+    /// <param name="Lines">The components and how much of each (at most what is still to issue).</param>
+    /// <param name="Date">The stock document's date; left out, today.</param>
+    public sealed record IssueBody(int Version, IReadOnlyList<IssueInput> Lines, DateOnly? Date);
+
+    /// <param name="Batch">The finished item's batch if it is tracked by batch, with <paramref name="Expiry"/>; <paramref name="Serials"/> if tracked by serial number.</param>
+    public sealed record ReceiveBody(int Version, decimal Quantity, string? Batch, DateOnly? Expiry, string? Serials, DateOnly? Date);
+
     public static void Map(IEndpointRouteBuilder group)
     {
         group.MapGet("/warehouses/{company}", WarehousesAsync).RequirePermission(ManufacturingPermissions.OrdersRead).WithName("Manufacturing_ListWarehouses");
@@ -23,6 +30,9 @@ public static class WorkOrderEndpoints
         group.MapPut("/{company}/{id:int}", UpdateAsync).RequirePermission(ManufacturingPermissions.OrdersWrite).WithName("Manufacturing_UpdateOrder");
         group.MapDelete("/{company}/{id:int}", DeleteAsync).RequirePermission(ManufacturingPermissions.OrdersWrite).WithName("Manufacturing_DeleteOrder");
         group.MapPost("/{company}/{id:int}/release", ReleaseAsync).RequirePermission(ManufacturingPermissions.OrdersWrite).WithName("Manufacturing_ReleaseOrder");
+        group.MapPost("/{company}/{id:int}/issue", IssueAsync).RequirePermission(ManufacturingPermissions.OrdersProduce).WithName("Manufacturing_IssueMaterials");
+        group.MapPost("/{company}/{id:int}/receive", ReceiveAsync).RequirePermission(ManufacturingPermissions.OrdersProduce).WithName("Manufacturing_ReceiveGoods");
+        group.MapPost("/{company}/{id:int}/complete", CompleteAsync).RequirePermission(ManufacturingPermissions.OrdersProduce).WithName("Manufacturing_CompleteOrder");
         group.MapPost("/{company}/{id:int}/cancel", CancelAsync).RequirePermission(ManufacturingPermissions.OrdersWrite).WithName("Manufacturing_CancelOrder");
     }
 
@@ -49,4 +59,13 @@ public static class WorkOrderEndpoints
 
     private static async Task<Results<Ok<WorkOrderDto>, ProblemHttpResult>> CancelAsync(string company, int id, CancelBody b, ISender sender, CancellationToken ct) =>
         (await sender.Send(new MoveWorkOrderCommand(company, id, b.Version, WorkOrderStep.Cancel, b.Reason), ct)).ToOkResult();
+
+    private static async Task<Results<Ok<WorkOrderDto>, ProblemHttpResult>> IssueAsync(string company, int id, IssueBody b, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new IssueMaterialsCommand(company, id, b.Version, b.Lines, b.Date), ct)).ToOkResult();
+
+    private static async Task<Results<Ok<WorkOrderDto>, ProblemHttpResult>> ReceiveAsync(string company, int id, ReceiveBody b, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new ReceiveGoodsCommand(company, id, b.Version, b.Quantity, b.Batch, b.Expiry, b.Serials, b.Date), ct)).ToOkResult();
+
+    private static async Task<Results<Ok<WorkOrderDto>, ProblemHttpResult>> CompleteAsync(string company, int id, OrderVersionBody b, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new MoveWorkOrderCommand(company, id, b.Version, WorkOrderStep.Complete), ct)).ToOkResult();
 }

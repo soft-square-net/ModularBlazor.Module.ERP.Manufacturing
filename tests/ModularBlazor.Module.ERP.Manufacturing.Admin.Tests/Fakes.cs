@@ -43,15 +43,23 @@ public abstract class ManufacturingTestContext : BunitContext
 /// <summary>The module's API, answered from memory; every call is recorded.</summary>
 public sealed class FakeApi : HttpMessageHandler
 {
+    /// <summary>A request of order 9 to Inventory, as the API shows it.</summary>
+    public static string Request(int number, string kind, string status, string summary, string? document = null, string? reason = null) => $$"""
+        { "number": {{number}}, "kind": "{{kind}}", "status": "{{status}}", "quantity": 1, "summary": "{{summary}}", "requestedAt": "2027-03-16T09:00:00+00:00", "requestedBy": "cy", "answeredAt": null,
+          "documentNumber": {{(document is null ? "null" : "\"" + document + "\"")}}, "reason": {{(reason is null ? "null" : "\"" + reason + "\"")}}, "value": 0 }
+        """;
+
     /// <summary>Order 9 as the API shows it: 250 books from bill V1, paper and ink, one operation; a draft shows a preview of the bill.</summary>
-    public static string Order(string status, int version) => $$"""
+    public static string Order(string status, int version, bool pending = false, string tracking = "None", decimal issued = 0, decimal received = 0, string requests = "") => $$"""
         { "id": 9, "companyCode": "HQ", "number": "WO-2027-000001", "itemCode": "BOOK", "nameEn": "Book", "nameAr": "كتاب", "unitCode": "PCS", "quantity": 250, "bomId": 7, "bomName": "V1", "bomBatchQuantity": 100,
           "warehouseCode": "MAIN", "warehouseNameEn": "Main", "warehouseNameAr": "الرئيسي", "plannedStart": "2027-03-20", "plannedEnd": "2027-03-25", "status": "{{status}}", "preview": {{(status == "draft" ? "true" : "false")}}, "currency": "EGP",
-          "components": [ { "lineNumber": 1, "itemCode": "PAPER", "nameEn": "Paper ream", "nameAr": "رزمة ورق", "unitCode": "PCS", "quantity": 525, "unitCost": 40, "cost": 21000 },
-                          { "lineNumber": 2, "itemCode": "INK", "nameEn": "Ink", "nameAr": "حبر", "unitCode": "L", "quantity": 6.25, "unitCost": null, "cost": null } ],
+          "components": [ { "lineNumber": 1, "itemCode": "PAPER", "nameEn": "Paper ream", "nameAr": "رزمة ورق", "unitCode": "PCS", "quantity": 525, "unitCost": 40, "cost": 21000, "issuedQuantity": {{issued}}, "issuedValue": {{issued * 3}}, "remaining": {{525 - issued}} },
+                          { "lineNumber": 2, "itemCode": "INK", "nameEn": "Ink", "nameAr": "حبر", "unitCode": "L", "quantity": 6.25, "unitCost": null, "cost": null, "issuedQuantity": 0, "issuedValue": 0, "remaining": 6.25 } ],
           "operations": [ { "lineNumber": 1, "name": "Print", "minutes": 225, "ratePerHour": 120, "cost": 450 } ],
           "materialsCost": 21000, "operationsCost": 450, "totalCost": 21450, "missingCosts": 1,
-          "createdAt": "2027-03-15T09:00:00+00:00", "createdBy": "ann", "releasedAt": null, "releasedBy": null, "cancelledAt": null, "cancelledBy": null, "cancelledReason": null, "version": {{version}} }
+          "createdAt": "2027-03-15T09:00:00+00:00", "createdBy": "ann", "releasedAt": null, "releasedBy": null, "cancelledAt": null, "cancelledBy": null, "cancelledReason": null, "version": {{version}},
+          "receivedQuantity": {{received}}, "receivedValue": {{received * 8}}, "issuedMaterialsValue": {{issued * 3}}, "unitCost": 8.3, "hasPendingRequest": {{(pending ? "true" : "false")}}, "tracking": "{{tracking}}",
+          "requests": [ {{requests}} ], "completedAt": null, "completedBy": null }
         """;
 
     /// <summary>Bill 7 as the API shows it: PAPER with 5 percent scrap and INK, one operation.</summary>

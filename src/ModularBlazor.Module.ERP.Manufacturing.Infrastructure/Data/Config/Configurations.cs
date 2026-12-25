@@ -132,6 +132,13 @@ public sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrder>
         order.Property(o => o.CancelledBy).HasMaxLength(100);
         order.Property(o => o.CancelledReason).HasMaxLength(Rules.ReasonMaxLength);
         order.Property(o => o.Version).IsConcurrencyToken();
+        order.Property(o => o.LastRequest).HasField("_lastRequest");
+        order.Property(o => o.ReceivedQuantity).HasPrecision(18, 4);
+        order.Property(o => o.ReceivedValue).HasPrecision(18, 2);
+        order.Property(o => o.CompletedBy).HasMaxLength(100);
+        order.Ignore(o => o.HasPendingRequest);
+        order.Ignore(o => o.UnitCost);
+        order.Ignore(o => o.CoveredUnits);
         order.HasIndex(o => new { o.TenantId, o.CompanyCode, o.Number }).IsUnique();
         order.HasIndex(o => new { o.TenantId, o.CompanyCode, o.Status });
         order.OwnsMany(o => o.Components, line =>
@@ -141,6 +148,35 @@ public sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrder>
             line.HasKey(l => l.Id);
             line.Property(l => l.ItemCode).HasMaxLength(Rules.ItemCodeMaxLength);
             line.Property(l => l.Quantity).HasPrecision(18, 4);
+            line.Property(l => l.IssuedQuantity).HasPrecision(18, 4);
+            line.Property(l => l.IssuedValue).HasPrecision(18, 2);
+            line.Ignore(l => l.Remaining);
+        });
+        order.OwnsMany(o => o.Requests, request =>
+        {
+            request.ToTable("work_order_requests");
+            request.WithOwner().HasForeignKey("WorkOrderId");
+            request.HasKey(r => r.Id);
+            request.Property(r => r.Kind).HasConversion<string>().HasMaxLength(10);
+            request.Property(r => r.Status).HasConversion<string>().HasMaxLength(10);
+            request.Property(r => r.Quantity).HasPrecision(18, 4);
+            request.Property(r => r.Summary).HasMaxLength(500);
+            request.Property(r => r.RequestedBy).HasMaxLength(100);
+            request.Property(r => r.DocumentNumber).HasMaxLength(40);
+            request.Property(r => r.Reason).HasMaxLength(Rules.ReasonMaxLength);
+            request.Property(r => r.Value).HasPrecision(18, 2);
+        });
+        order.OwnsMany(o => o.Moves, move =>
+        {
+            move.ToTable("work_order_moves");
+            move.WithOwner().HasForeignKey("WorkOrderId");
+            move.HasKey(m => m.Id);
+            move.Property(m => m.Kind).HasConversion<string>().HasMaxLength(10);
+            move.Property(m => m.ItemCode).HasMaxLength(Rules.ItemCodeMaxLength);
+            move.Property(m => m.Lot).HasMaxLength(100);
+            move.Property(m => m.Quantity).HasPrecision(18, 4);
+            move.Property(m => m.Value).HasPrecision(18, 2);
+            move.HasIndex(m => new { m.ItemCode, m.Lot });
         });
         order.OwnsMany(o => o.Operations, line =>
         {
@@ -154,5 +190,7 @@ public sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrder>
         });
         order.Navigation(o => o.Components).UsePropertyAccessMode(PropertyAccessMode.Field);
         order.Navigation(o => o.Operations).UsePropertyAccessMode(PropertyAccessMode.Field);
+        order.Navigation(o => o.Requests).UsePropertyAccessMode(PropertyAccessMode.Field);
+        order.Navigation(o => o.Moves).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

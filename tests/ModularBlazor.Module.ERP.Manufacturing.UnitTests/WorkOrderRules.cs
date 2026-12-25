@@ -139,4 +139,156 @@ public sealed class WorkOrderRules
         w.Apply("Main store", "المخزن", false, 4).ShouldBeTrue();
         (w.NameEn, w.IsActive, w.SourceVersion).ShouldBe(("Main store", false, 4));
     }
+
+    // ---- M3: materials issued and goods received through Inventory ----
+
+    private static WorkOrder Released(decimal quantity = 100)
+    {
+        var o = NewOrder(quantity);
+        o.Release(ApprovedBom(), "ann", Now);
+        return o;
+    }
+
+    private static MoveAnswer[] Moved(params (string Item, decimal Quantity, decimal Value)[] moves) => [.. moves.Select(m => new MoveAnswer(m.Item, "", m.Quantity, m.Value))];
+
+    /// <summary>100 books need 210 paper and 2.5 ink; the order is released, its first issue asked and answered.</summary>
+    private static WorkOrder InProgress(decimal paper = 210, decimal ink = 2.5m)
+    {
+        var o = Released();
+        var r = o.RequestIssue([("PAPER", paper), ("INK", ink)], "cy", Now);
+        o.Answer(r.Number, true, "ISS-2027-000001", null, Moved(("PAPER", paper, paper * 3m), ("INK", ink, ink * 8m)), Now);
+        return o;
+    }
+
+    [Fact]
+    public void AnIssueIsPendingUntilInventoryAnswersAndOnlyOneRequestWaitsAtATime()
+    {
+        var o = Released();
+
+        var request = o.RequestIssue([("paper", 100)], "cy", Now);
+
+        (request.Number, request.Kind, request.Status, request.Summary).ShouldBe((1, ProductionKind.Issue, ProductionStatus.Pending, "PAPER 100"));
+        o.RequestId(request).ShouldBe("WO-2027-000001:1");
+        o.HasPendingRequest.ShouldBeTrue();
+        Should.Throw<DomainException>(() => o.RequestIssue([("INK", 1)], "cy", Now)).Message.ShouldContain("waiting for Inventory");
+        Should.Throw<DomainException>(() => o.Cancel("no", "cy", Now)).Message.ShouldContain("waiting for Inventory");
+        o.Status.ShouldBe(WorkOrderStatus.Released);
+    }
+
+    [Fact]
+    public void IssueLinesAreComponentsOfTheOrderAtMostWhatIsLeftAndNotRepeated()
+    {
+        var o = Released();
+
+        Should.Throw<DomainException>(() => o.RequestIssue([("GLUE", 1)], "cy", Now)).Message.ShouldContain("not a component");
+        Should.Throw<DomainException>(() => o.RequestIssue([("PAPER", 211)], "cy", Now)).Message.ShouldContain("210 left to issue");
+        Should.Throw<DomainException>(() => o.RequestIssue([("PAPER", 1), ("paper", 2)], "cy", Now)).Message.ShouldContain("twice");
+        Should.Throw<DomainException>(() => o.RequestIssue([("PAPER", 0)], "cy", Now));
+        Should.Throw<DomainException>(() => o.RequestIssue([], "cy", Now));
+        Should.Throw<DomainException>(() => NewOrder().RequestIssue([("PAPER", 1)], "cy", Now)).Message.ShouldContain("released or in-progress");
+        o.Requests.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public void APostedIssueMovesTheOrderToInProgressAndKeepsWhatWasTakenAndItsValue()
+    {
+        var o = Released();
+        var r = o.RequestIssue([("PAPER", 100)], "cy", Now);
+
+        var changed = o.Answer(r.Number, true, "ISS-2027-000001", null, Moved(("PAPER", 100, 300)), Now);
+
+        changed.ShouldBeTrue();
+        (o.Status, r.Status, r.DocumentNumber, r.Value).ShouldBe((WorkOrderStatus.InProgress, ProductionStatus.Posted, "ISS-2027-000001", 300m));
+        var paper = o.Components.Single(c => c.ItemCode == "PAPER");
+        (paper.IssuedQuantity, paper.IssuedValue, paper.Remaining).ShouldBe((100m, 300m, 110m));
+        o.Moves.Select(m => (m.RequestNumber, m.Kind, m.ItemCode, m.Quantity, m.Value)).ShouldBe([(1, ProductionKind.Issue, "PAPER", 100m, 300m)]);
+        o.HasPendingRequest.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ARefusedIssueKeepsTheReasonAndChangesNothingElseSoItCanBeAskedAgain()
+    {
+        var o = Released();
+        var r = o.RequestIssue([("PAPER", 100)], "cy", Now);
+
+        o.Answer(r.Number, false, null, "PAPER has 5 at MAIN in W1, not enough for 100.", [], Now);
+
+        (r.Status, r.Reason, o.Status, o.Components.Sum(c => c.IssuedQuantity)).ShouldBe((ProductionStatus.Refused, "PAPER has 5 at MAIN in W1, not enough for 100.", WorkOrderStatus.Released, 0m));
+        o.RequestIssue([("PAPER", 5)], "cy", Now).Number.ShouldBe(2); // a new request, a new number
+    }
+
+    [Fact]
+    public void ThePartialIssueIsAllowedAndAnAnswerIsTakenOnlyOnce()
+    {
+        var o = Released();
+        var r = o.RequestIssue([("PAPER", 100)], "cy", Now);
+        var version = o.Version;
+
+        o.Answer(r.Number, true, "ISS-1", null, Moved(("PAPER", 100, 300)), Now).ShouldBeTrue();
+        o.Answer(r.Number, true, "ISS-1", null, Moved(("PAPER", 100, 300)), Now).ShouldBeFalse(); // delivered twice
+        o.Answer(9, true, "ISS-9", null, Moved(("PAPER", 1, 3)), Now).ShouldBeFalse(); // not a request of this order
+
+        o.Components.Single(c => c.ItemCode == "PAPER").IssuedQuantity.ShouldBe(100m);
+        o.Version.ShouldBe(version + 1);
+    }
+
+    [Fact]
+    public void GoodsAreReceivedOnlyOnceMaterialsWereIssuedAndOnlyWhatTheyCover()
+    {
+        Should.Throw<DomainException>(() => Released().RequestReceive(10, "cy", Now)).Message.ShouldContain("in-progress");
+
+        var half = InProgress(paper: 105, ink: 1.25m); // enough for 50 of the 100
+        half.RequestReceive(50, "cy", Now).Kind.ShouldBe(ProductionKind.Receipt);
+        var other = InProgress(paper: 105, ink: 1.25m);
+        Should.Throw<DomainException>(() => other.RequestReceive(51, "cy", Now)).Message.ShouldContain("Issue the rest first");
+        Should.Throw<DomainException>(() => InProgress().RequestReceive(101, "cy", Now)).Message.ShouldContain("100 left to make");
+    }
+
+    [Fact]
+    public void TheUnitCostIsWhatWasIssuedPlusTheOperationsOverTheQuantityTheOrderMakes()
+    {
+        var o = InProgress(); // paper 210 x 3 = 630, ink 2.5 x 8 = 20, print 90 min x 120 = 180
+
+        o.UnitCost.ShouldBe(8.3m); // 830 / 100
+    }
+
+    [Fact]
+    public void AHalfIssueCostsAUnitTheSameAsAFullOneBecauseTheValueIsSpreadOverWhatItMakes()
+    {
+        var half = InProgress(paper: 105, ink: 1.25m); // paper 315 + ink 10 = 325 makes 50 books: 6.5 each, plus printing 1.8 each
+
+        half.CoveredUnits.ShouldBe(50m);
+        half.UnitCost.ShouldBe(8.3m);
+        Released().UnitCost.ShouldBe(1.8m); // nothing issued: only the operations
+    }
+
+    [Fact]
+    public void ReceivingAllCompletesTheOrderAndReceivingPartAllowsClosingItShort()
+    {
+        var o = InProgress();
+        var first = o.RequestReceive(60, "cy", Now);
+        o.Answer(first.Number, true, "RCV-1", null, [new MoveAnswer("BOOK", "B1", 60, 498)], Now);
+
+        (o.Status, o.ReceivedQuantity, o.ReceivedValue).ShouldBe((WorkOrderStatus.InProgress, 60m, 498m));
+        o.Moves.Last().Lot.ShouldBe("B1");
+
+        var second = o.RequestReceive(40, "cy", Now);
+        o.Answer(second.Number, true, "RCV-2", null, [new MoveAnswer("BOOK", "B2", 40, 332)], Now);
+        (o.Status, o.ReceivedQuantity, o.CompletedBy).ShouldBe((WorkOrderStatus.Completed, 100m, "Inventory"));
+
+        var shorter = InProgress();
+        var r = shorter.RequestReceive(30, "cy", Now);
+        shorter.Answer(r.Number, true, "RCV-3", null, [new MoveAnswer("BOOK", "", 30, 249)], Now);
+        shorter.Complete("cy", Now);
+        (shorter.Status, shorter.CompletedBy).ShouldBe((WorkOrderStatus.Completed, "cy"));
+    }
+
+    [Fact]
+    public void AnOrderWithNothingReceivedIsNotCompletedAndAnInProgressOneIsNotCancelled()
+    {
+        var o = InProgress();
+
+        Should.Throw<DomainException>(() => o.Complete("cy", Now)).Message.ShouldContain("finished goods received");
+        Should.Throw<DomainException>(() => o.Cancel("changed our mind", "cy", Now)).Message.ShouldContain("nothing was issued");
+    }
 }

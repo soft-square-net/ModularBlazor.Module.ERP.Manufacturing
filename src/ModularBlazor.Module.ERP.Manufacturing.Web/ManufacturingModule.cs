@@ -7,9 +7,9 @@ namespace ModularBlazor.Module.ERP.Manufacturing.Web;
 
 public sealed class ManufacturingModule : IRuntimeModule
 {
-    public ModuleManifest Manifest { get; } = new("erp-manufacturing", "Manufacturing", "0.3.0", "erp-manufacturing")
+    public ModuleManifest Manifest { get; } = new("erp-manufacturing", "Manufacturing", "0.4.0", "erp-manufacturing")
     {
-        Description = "ERP manufacturing: bills of materials and work orders, stock moves through Inventory. M2: bills of materials and work orders, with company, item, item-cost and warehouse copies.",
+        Description = "ERP manufacturing: bills of materials and work orders, stock moves through Inventory. M3: bills of materials, work orders, and issue and receive through Inventory.",
         DefaultSettings = new Dictionary<string, string?> { ["Manufacturing:ApiBaseUrl"] = "" },
         Permissions = ManufacturingPermissions.All,
         Subscriptions = ManufacturingEvents.Subscriptions

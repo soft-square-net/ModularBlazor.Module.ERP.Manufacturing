@@ -2,8 +2,8 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Manufacturing",
-    "description": "ERP manufacturing: bills of materials and work orders, stock moves through Inventory. M1: bills of materials, with company, item and item-cost copies.",
-    "version": "0.2.0"
+    "description": "ERP manufacturing: bills of materials and work orders, stock moves through Inventory. M2: bills of materials and work orders, with company, item, item-cost and warehouse copies.",
+    "version": "0.3.0"
   },
   "servers": [
     {
@@ -748,6 +748,156 @@
         }
       }
     },
+    "/api/erp-manufacturing/orders/{company}/{id}/issue": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_IssueMaterials",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/orders/{company}/{id}/receive": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_ReceiveGoods",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/erp-manufacturing/orders/{company}/{id}/complete": {
+      "post": {
+        "tags": [
+          "Manufacturing"
+        ],
+        "operationId": "Manufacturing_CompleteOrder",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/erp-manufacturing/orders/{company}/{id}/cancel": {
       "post": {
         "tags": [
@@ -1427,6 +1577,49 @@
           }
         }
       },
+      "IssueBody": {
+        "required": [
+          "version",
+          "lines",
+          "date"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssueInput"
+            }
+          },
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "IssueInput": {
+        "required": [
+          "itemCode",
+          "quantity"
+        ],
+        "type": "object",
+        "properties": {
+          "itemCode": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "ItemDto": {
         "required": [
           "code",
@@ -1516,6 +1709,121 @@
           }
         }
       },
+      "ProductionRequestDto": {
+        "required": [
+          "number",
+          "kind",
+          "status",
+          "quantity",
+          "summary",
+          "requestedAt",
+          "requestedBy",
+          "answeredAt",
+          "documentNumber",
+          "reason",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answeredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "documentNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "ReceiveBody": {
+        "required": [
+          "version",
+          "quantity",
+          "batch",
+          "expiry",
+          "serials",
+          "date"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "batch": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiry": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "serials": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
       "RejectBody": {
         "required": [
           "version",
@@ -1583,7 +1891,10 @@
           "unitCode",
           "quantity",
           "unitCost",
-          "cost"
+          "cost",
+          "issuedQuantity",
+          "issuedValue",
+          "remaining"
         ],
         "type": "object",
         "properties": {
@@ -1619,6 +1930,18 @@
               "null",
               "number"
             ],
+            "format": "double"
+          },
+          "issuedQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "issuedValue": {
+            "type": "number",
+            "format": "double"
+          },
+          "remaining": {
+            "type": "number",
             "format": "double"
           }
         }
@@ -1657,7 +1980,16 @@
           "cancelledAt",
           "cancelledBy",
           "cancelledReason",
-          "version"
+          "version",
+          "receivedQuantity",
+          "receivedValue",
+          "issuedMaterialsValue",
+          "unitCost",
+          "hasPendingRequest",
+          "tracking",
+          "requests",
+          "completedAt",
+          "completedBy"
         ],
         "type": "object",
         "properties": {
@@ -1800,6 +2132,47 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          },
+          "receivedQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "receivedValue": {
+            "type": "number",
+            "format": "double"
+          },
+          "issuedMaterialsValue": {
+            "type": "number",
+            "format": "double"
+          },
+          "unitCost": {
+            "type": "number",
+            "format": "double"
+          },
+          "hasPendingRequest": {
+            "type": "boolean"
+          },
+          "tracking": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductionRequestDto"
+            }
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

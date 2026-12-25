@@ -62,7 +62,7 @@
       <div class="rp-scroll">
         <table class="rp-table" id="rp-order-components">
           <thead>
-            <tr><th>@L["Item"]</th><th class="rp-num">@L["Quantity"]</th><th>@L["Unit"]</th><th class="rp-num">@L["Last cost"]</th><th class="rp-num">@L["Cost"]</th></tr>
+            <tr><th>@L["Item"]</th><th class="rp-num">@L["Quantity"]</th><th>@L["Unit"]</th><th class="rp-num">@L["Last cost"]</th><th class="rp-num">@L["Cost"]</th>@if (!order.Preview) { <th class="rp-num">@L["Issued"]</th><th class="rp-num">@L["Left to issue"]</th> }</tr>
           </thead>
           <tbody>
             @foreach (var c in order.Components)
@@ -73,6 +73,11 @@
                 <td>@c.UnitCode</td>
                 <td class="rp-num"><bdi dir="ltr">@(c.UnitCost is { } u ? Money(u) : "-")</bdi></td>
                 <td class="rp-num"><bdi dir="ltr">@(c.Cost is { } x ? Money(x) : "-")</bdi></td>
+                @if (!order.Preview)
+                {
+                  <td class="rp-num"><bdi dir="ltr" data-issued="@c.ItemCode">@Qty(c.IssuedQuantity)</bdi></td>
+                  <td class="rp-num"><bdi dir="ltr">@Qty(c.Remaining)</bdi></td>
+                }
               </tr>
             }
           </tbody>
@@ -104,6 +109,13 @@
         <div><dt>@L["Materials"]</dt><dd><bdi dir="ltr" id="rp-order-materials">@Money(order.MaterialsCost) @order.Currency</bdi></dd></div>
         <div><dt>@L["Operations"]</dt><dd><bdi dir="ltr" id="rp-order-operations-cost">@Money(order.OperationsCost) @order.Currency</bdi></dd></div>
         <div><dt>@L["Planned cost"]</dt><dd><bdi dir="ltr" id="rp-order-total">@Money(order.TotalCost) @order.Currency</bdi></dd></div>
+        @if (!order.Preview)
+        {
+          <div><dt>@L["Materials issued"]</dt><dd><bdi dir="ltr" id="rp-order-issued-value">@Money(order.IssuedMaterialsValue) @order.Currency</bdi></dd></div>
+          <div><dt>@L["Unit cost"]</dt><dd><bdi dir="ltr" id="rp-order-unit-cost">@Money(order.UnitCost) @order.Currency</bdi></dd></div>
+          <div><dt>@L["Received"]</dt><dd><bdi dir="ltr" id="rp-order-received">@Qty(order.ReceivedQuantity) / @Qty(order.Quantity) @order.UnitCode</bdi></dd></div>
+          <div><dt>@L["Value received"]</dt><dd><bdi dir="ltr" id="rp-order-received-value">@Money(order.ReceivedValue) @order.Currency</bdi></dd></div>
+        }
       </dl>
       @if (order.MissingCosts > 0) { <p class="rp-error" id="rp-order-missing">@L["{0} components have no cost yet; the total is more than shown.", order.MissingCosts]</p> }
       <div class="rp-row-actions">
@@ -118,6 +130,74 @@
           <button type="button" id="rp-cancel" class="mud-button-root mud-button-outlined mud-button-error mud-button-medium" @onclick="() => _cancelling = true" disabled="@Busy">@L["Cancel the order"]</button>
         }
       </div>
+      @if (order.Status is "released" or "in-progress" or "completed")
+      {
+        <h3 class="mud-typography mud-typography-subtitle1">@L["Production"]</h3>
+        @if (order.HasPendingRequest)
+        {
+          <p class="mud-typography mud-typography-body2 rp-muted" id="rp-order-pending">@L["A request is waiting for Inventory's answer."]
+            <button type="button" id="rp-refresh" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="RefreshAsync" disabled="@Busy">@L["Refresh"]</button></p>
+        }
+        @if (order.Status is "released" or "in-progress" && !order.HasPendingRequest && order.Components.Any(c => c.Remaining > 0))
+        {
+          <form class="rp-form" id="rp-issue-form" @onsubmit="IssueAsync" @onsubmit:preventDefault>
+            @foreach (var c in order.Components.Where(c => c.Remaining > 0))
+            {
+              <label class="rp-field">@($"{c.ItemCode} - {Name(c.NameEn, c.NameAr)}") (@L["Left to issue"]: @Qty(c.Remaining))
+                <input id="@($"rp-issue-{c.ItemCode}")" type="number" step="0.0001" min="0" max="@Qty(c.Remaining)" class="mud-input-slot" dir="ltr" value="@Qty(IssueQuantity(c))" @onchange="e => SetIssue(c.ItemCode, e)" />
+              </label>
+            }
+            <div class="rp-row-actions">
+              <button type="submit" id="rp-issue-go" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Issue materials"]</button>
+            </div>
+          </form>
+        }
+        @if (order.Status == "in-progress" && !order.HasPendingRequest && order.ReceivedQuantity < order.Quantity)
+        {
+          <form class="rp-form" id="rp-receive-form" @onsubmit="ReceiveAsync" @onsubmit:preventDefault>
+            <label class="rp-field">@L["Quantity to receive"]<input id="rp-receive-quantity" type="number" step="0.0001" min="0.0001" class="mud-input-slot" dir="ltr" required @bind="_receiveQuantity" /></label>
+            @if (order.Tracking == "Batch")
+            {
+              <label class="rp-field">@L["Batch"]<input id="rp-receive-batch" class="mud-input-slot" dir="ltr" required maxlength="100" @bind="_batch" /></label>
+              <label class="rp-field">@L["Expiry"]<input id="rp-receive-expiry" type="date" class="mud-input-slot" dir="ltr" @bind="_expiry" /></label>
+            }
+            @if (order.Tracking == "Serial")
+            {
+              <label class="rp-field">@L["Serial numbers"]<textarea id="rp-receive-serials" class="mud-input-slot" dir="ltr" required @bind="_serials"></textarea></label>
+            }
+            <div class="rp-row-actions">
+              <button type="submit" id="rp-receive-go" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Receive finished goods"]</button>
+              @if (order.ReceivedQuantity > 0)
+              {
+                <button type="button" id="rp-complete" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => MoveAsync(() => Api.CompleteOrderAsync(_company, order.Id, new OrderVersionBody { Version = order.Version }))" disabled="@Busy">@L["Complete the order"]</button>
+              }
+            </div>
+          </form>
+        }
+        @if (order.Requests.Count > 0)
+        {
+          <div class="rp-scroll">
+            <table class="rp-table" id="rp-order-requests">
+              <thead>
+                <tr><th>#</th><th>@L["Type"]</th><th>@L["What"]</th><th>@L["Status"]</th><th>@L["Stock document"]</th><th>@L["Reason"]</th></tr>
+              </thead>
+              <tbody>
+                @foreach (var r in order.Requests)
+                {
+                  <tr data-request="@r.Number" data-status="@r.Status">
+                    <td>@r.Number</td>
+                    <td>@(r.Kind == "issue" ? L["Issue"] : L["Receipt"])</td>
+                    <td><bdi dir="ltr">@r.Summary</bdi></td>
+                    <td>@RequestStatusText(r.Status)</td>
+                    <td><bdi dir="ltr">@(r.DocumentNumber ?? "-")</bdi></td>
+                    <td>@(r.Reason ?? "")</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      }
       @if (_cancelling)
       {
         <form class="rp-form" id="rp-cancel-form" @onsubmit="CancelAsync" @onsubmit:preventDefault>
@@ -208,6 +288,59 @@
     new { key = "status", title = L["Status"].Value, width = "120px" },
   ];
 
+  private readonly Dictionary<string, decimal> _issue = [];
+  private decimal _receiveQuantity;
+  private string _batch = "";
+  private DateOnly? _expiry;
+  private string _serials = "";
+
+  private decimal IssueQuantity(WorkOrderComponentDto c) => _issue.TryGetValue(c.ItemCode, out var q) ? q : c.Remaining;
+
+  private void SetIssue(string item, ChangeEventArgs e) =>
+    _issue[item] = decimal.TryParse(e.Value?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var q) ? q : 0m;
+
+  private string RequestStatusText(string status) => status switch
+  {
+    "posted" => L["Posted"].Value,
+    "refused" => L["Refused"].Value,
+    _ => L["Pending"].Value
+  };
+
+  private async Task RefreshAsync()
+  {
+    if (_order is not { } o) return;
+    await RunAsync(async () => _order = await Api.GetOrderAsync(_company, o.Id));
+    await LoadAsync();
+  }
+
+  private async Task IssueAsync()
+  {
+    if (_order is not { } o) return;
+    var lines = o.Components.Where(c => c.Remaining > 0).Select(c => (c.ItemCode, Quantity: IssueQuantity(c))).Where(l => l.Quantity > 0)
+      .Select(l => new IssueInput { ItemCode = l.ItemCode, Quantity = l.Quantity }).ToList();
+    await MoveAsync(async () =>
+    {
+      var moved = await Api.IssueMaterialsAsync(_company, o.Id, new IssueBody { Version = o.Version, Lines = lines });
+      _issue.Clear();
+      return moved;
+    });
+  }
+
+  private async Task ReceiveAsync()
+  {
+    if (_order is not { } o) return;
+    await MoveAsync(async () =>
+    {
+      var moved = await Api.ReceiveGoodsAsync(_company, o.Id, new ReceiveBody
+      {
+        Version = o.Version, Quantity = _receiveQuantity, Batch = o.Tracking == "Batch" ? _batch : null, Expiry = o.Tracking == "Batch" ? _expiry : null,
+        Serials = o.Tracking == "Serial" ? _serials : null
+      });
+      (_receiveQuantity, _batch, _expiry, _serials) = (0m, "", null, "");
+      return moved;
+    });
+  }
+
   private string StatusText(string status) => status switch
   {
     "released" => L["Released"].Value,
@@ -266,6 +399,7 @@
   {
     if (!int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number)) return;
     (_form, _cancelling) = (null, false);
+    _issue.Clear();
     await RunAsync(async () => _order = await Api.GetOrderAsync(_company, number));
   }
 

@@ -32,7 +32,14 @@ public static class WorkOrderWords
 public sealed record WorkOrderSummaryDto(
     int Id, string CompanyCode, string Number, string ItemCode, string NameEn, string NameAr, string UnitCode, decimal Quantity, string Status, string WarehouseCode, DateOnly PlannedStart, DateOnly? PlannedEnd);
 
-public sealed record WorkOrderComponentDto(int LineNumber, string ItemCode, string NameEn, string NameAr, string UnitCode, decimal Quantity, decimal? UnitCost, decimal? Cost);
+/// <param name="IssuedQuantity">What Inventory has taken out for this order so far.</param>
+/// <param name="IssuedValue">What it was worth (Inventory's average cost at the time).</param>
+public sealed record WorkOrderComponentDto(
+    int LineNumber, string ItemCode, string NameEn, string NameAr, string UnitCode, decimal Quantity, decimal? UnitCost, decimal? Cost, decimal IssuedQuantity, decimal IssuedValue, decimal Remaining);
+
+/// <summary>A request the order made of Inventory: <c>Kind</c> is "issue" or "receipt", <c>Status</c> "pending", "posted" or "refused" (with the reason).</summary>
+public sealed record ProductionRequestDto(
+    int Number, string Kind, string Status, decimal Quantity, string Summary, DateTimeOffset RequestedAt, string? RequestedBy, DateTimeOffset? AnsweredAt, string? DocumentNumber, string? Reason, decimal Value);
 
 public sealed record WorkOrderOperationDto(int LineNumber, string Name, decimal Minutes, decimal RatePerHour, decimal Cost);
 
@@ -44,7 +51,9 @@ public sealed record WorkOrderDto(
     int Id, string CompanyCode, string Number, string ItemCode, string NameEn, string NameAr, string UnitCode, decimal Quantity, int BomId, string BomName, decimal BomBatchQuantity,
     string WarehouseCode, string WarehouseNameEn, string WarehouseNameAr, DateOnly PlannedStart, DateOnly? PlannedEnd, string Status, bool Preview, string Currency,
     IReadOnlyList<WorkOrderComponentDto> Components, IReadOnlyList<WorkOrderOperationDto> Operations, decimal MaterialsCost, decimal OperationsCost, decimal TotalCost, int MissingCosts,
-    DateTimeOffset CreatedAt, string? CreatedBy, DateTimeOffset? ReleasedAt, string? ReleasedBy, DateTimeOffset? CancelledAt, string? CancelledBy, string? CancelledReason, int Version);
+    DateTimeOffset CreatedAt, string? CreatedBy, DateTimeOffset? ReleasedAt, string? ReleasedBy, DateTimeOffset? CancelledAt, string? CancelledBy, string? CancelledReason, int Version,
+    decimal ReceivedQuantity, decimal ReceivedValue, decimal IssuedMaterialsValue, decimal UnitCost, bool HasPendingRequest, string Tracking,
+    IReadOnlyList<ProductionRequestDto> Requests, DateTimeOffset? CompletedAt, string? CompletedBy);
 
 public sealed record WorkOrderInput(int BomId, decimal Quantity, string? WarehouseCode, DateOnly PlannedStart, DateOnly? PlannedEnd);
 
@@ -73,8 +82,9 @@ internal sealed class WorkOrderReader(
         {
             byCode.TryGetValue(c.ItemCode, out var item);
             decimal? unit = unitCosts.TryGetValue(c.ItemCode, out var u) ? u : null;
+            var kept = order.Components.FirstOrDefault(k => k.ItemCode == c.ItemCode && k.LineNumber == c.LineNumber);
             return new WorkOrderComponentDto(c.LineNumber, c.ItemCode, item?.NameEn ?? c.ItemCode, item?.NameAr ?? c.ItemCode, item?.UnitCode ?? "", c.Quantity, unit,
-                unit is { } x ? decimal.Round(c.Quantity * x, 2, MidpointRounding.AwayFromZero) : null);
+                unit is { } x ? decimal.Round(c.Quantity * x, 2, MidpointRounding.AwayFromZero) : null, kept?.IssuedQuantity ?? 0m, kept?.IssuedValue ?? 0m, kept?.Remaining ?? c.Quantity);
         }).ToList();
         var ops = operations.Select(o => new WorkOrderOperationDto(o.LineNumber, o.Name, o.Minutes, o.RatePerHour, decimal.Round(o.Minutes / 60m * o.RatePerHour, 2, MidpointRounding.AwayFromZero))).ToList();
         var materials = lines.Sum(l => l.Cost ?? 0);
@@ -84,7 +94,11 @@ internal sealed class WorkOrderReader(
         return new WorkOrderDto(order.Id, order.CompanyCode, order.Number, order.ItemCode, finished?.NameEn ?? order.ItemCode, finished?.NameAr ?? order.ItemCode, finished?.UnitCode ?? "",
             order.Quantity, order.BomId, order.BomName, order.BomBatchQuantity, order.WarehouseCode, warehouse?.NameEn ?? order.WarehouseCode, warehouse?.NameAr ?? order.WarehouseCode,
             order.PlannedStart, order.PlannedEnd, WorkOrderWords.Name(order.Status), preview, company.BaseCurrency, lines, ops, materials, operationsCost, materials + operationsCost,
-            lines.Count(l => l.UnitCost is null), order.CreatedAt, order.CreatedBy, order.ReleasedAt, order.ReleasedBy, order.CancelledAt, order.CancelledBy, order.CancelledReason, order.Version);
+            lines.Count(l => l.UnitCost is null), order.CreatedAt, order.CreatedBy, order.ReleasedAt, order.ReleasedBy, order.CancelledAt, order.CancelledBy, order.CancelledReason, order.Version,
+            order.ReceivedQuantity, order.ReceivedValue, order.Components.Sum(c => c.IssuedValue), order.Status == WorkOrderStatus.Draft ? 0m : order.UnitCost, order.HasPendingRequest,
+            finished?.Tracking ?? "None",
+            [.. order.Requests.OrderBy(r => r.Number).Select(r => new ProductionRequestDto(r.Number, r.Kind.ToString().ToLowerInvariant(), r.Status.ToString().ToLowerInvariant(), r.Quantity, r.Summary,
+                r.RequestedAt, r.RequestedBy, r.AnsweredAt, r.DocumentNumber, r.Reason, r.Value))], order.CompletedAt, order.CompletedBy);
     }
 }
 
@@ -174,7 +188,7 @@ public sealed class UpdateWorkOrderHandler(
     }
 }
 
-public enum WorkOrderStep { Release, Cancel }
+public enum WorkOrderStep { Release, Cancel, Complete }
 
 public sealed record MoveWorkOrderCommand(string Company, int Id, int Version, WorkOrderStep Step, string? Reason = null) : ICommand<Result<WorkOrderDto>>;
 
@@ -199,6 +213,7 @@ public sealed class MoveWorkOrderHandler(
                 if (bom is null) return Result<WorkOrderDto>.NotFound($"There is no bill of materials {order.BomId}.");
                 order.Release(bom, access.UserId, now);
             }
+            else if (command.Step == WorkOrderStep.Complete) order.Complete(access.UserId, now);
             else order.Cancel(command.Reason, access.UserId, now);
         }
         catch (DomainException ex) when (ex.Message.StartsWith("Only a", StringComparison.Ordinal) || ex.Message.Contains("no longer", StringComparison.Ordinal))

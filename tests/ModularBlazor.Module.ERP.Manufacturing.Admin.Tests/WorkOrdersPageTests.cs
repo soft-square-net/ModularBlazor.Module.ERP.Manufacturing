@@ -129,4 +129,79 @@ public sealed class WorkOrdersPageTests : ManufacturingTestContext
         body.ShouldContain("\"quantity\":300");
         body.ShouldContain("\"bomId\":7");
     }
+
+    // ---- M3: production ----
+
+    [Fact]
+    public void AReleasedOrderOffersToIssueEachComponentWithWhatIsLeftAndPostsTheQuantities()
+    {
+        Api.Answers["/api/erp-manufacturing/orders/HQ/9"] = FakeApi.Order("released", 4);
+        Api.Answers["POST /api/erp-manufacturing/orders/HQ/9/issue"] = FakeApi.Order("released", 5, pending: true, requests: FakeApi.Request(1, "issue", "pending", "PAPER 100"));
+        var page = Render();
+        Open(page);
+
+        page.FindAll("#rp-issue-form input").Select(i => i.GetAttribute("id")).ShouldBe(["rp-issue-PAPER", "rp-issue-INK"]);
+        page.Find("#rp-issue-PAPER").GetAttribute("value").ShouldBe("525");
+        page.Find("#rp-issue-PAPER").Change("100");
+        page.Find("#rp-issue-INK").Change("0");
+        page.Find("#rp-issue-form").Submit();
+        page.WaitForAssertion(() => page.Find("#rp-order-pending"));
+
+        var body = Api.Bodies["POST /api/erp-manufacturing/orders/HQ/9/issue"];
+        body.ShouldContain("\"version\":4");
+        body.ShouldContain("\"itemCode\":\"PAPER\"");
+        body.ShouldContain("\"quantity\":100");
+        body.ShouldNotContain("INK"); // a zero is not asked for
+        page.FindAll("#rp-issue-form").Count.ShouldBe(0); // one request waits at a time
+        page.Find("#rp-order-requests tbody tr").GetAttribute("data-status").ShouldBe("pending");
+    }
+
+    [Fact]
+    public void ARefusedRequestShowsItsReasonAndTheIssueFormComesBack()
+    {
+        Api.Answers["/api/erp-manufacturing/orders/HQ/9"] = FakeApi.Order("released", 5, requests: FakeApi.Request(1, "issue", "refused", "PAPER 100", reason: "PAPER has 5 at MAIN in MAIN, not enough for 100."));
+        var page = Render();
+        Open(page);
+
+        page.Find("#rp-order-requests tbody tr").TextContent.ShouldContain("not enough for 100");
+        page.FindAll("#rp-issue-form").Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AnInProgressOrderReceivesGoodsAndAFinishedBatchNeedsItsBatchNumber()
+    {
+        Api.Answers["/api/erp-manufacturing/orders/HQ/9"] = FakeApi.Order("in-progress", 6, tracking: "Batch", issued: 525, requests: FakeApi.Request(1, "issue", "posted", "PAPER 525", "ISS-2027-000001"));
+        Api.Answers["POST /api/erp-manufacturing/orders/HQ/9/receive"] = FakeApi.Order("in-progress", 7, pending: true, tracking: "Batch", issued: 525);
+        var page = Render();
+        Open(page);
+
+        page.Find("#rp-order-issued-value").TextContent.ShouldContain("1,575.00");
+        page.FindAll("#rp-complete").Count.ShouldBe(0); // nothing received yet
+        page.Find("#rp-receive-quantity").Change("100");
+        page.Find("#rp-receive-batch").Change("B-1");
+        page.Find("#rp-receive-expiry").Change("2028-01-01");
+        page.Find("#rp-receive-form").Submit();
+        page.WaitForAssertion(() => page.Find("#rp-order-pending"));
+
+        var body = Api.Bodies["POST /api/erp-manufacturing/orders/HQ/9/receive"];
+        body.ShouldContain("\"quantity\":100");
+        body.ShouldContain("\"batch\":\"B-1\"");
+        body.ShouldContain("\"expiry\":\"2028-01-01\"");
+        body.ShouldNotContain("serials\":\"");
+    }
+
+    [Fact]
+    public void AnOrderWithGoodsReceivedCanBeCompletedAndACompletedOneOffersNoMoreMoves()
+    {
+        Api.Answers["/api/erp-manufacturing/orders/HQ/9"] = FakeApi.Order("in-progress", 8, issued: 525, received: 60);
+        Api.Answers["POST /api/erp-manufacturing/orders/HQ/9/complete"] = FakeApi.Order("completed", 9, issued: 525, received: 60);
+        var page = Render();
+        Open(page);
+
+        page.Find("#rp-complete").Click();
+        page.WaitForAssertion(() => page.Find("#rp-order-status").TextContent.ShouldBe("Completed"));
+
+        Api.Bodies["POST /api/erp-manufacturing/orders/HQ/9/complete"].ShouldContain("\"version\":8");
+        page.FindAll("#rp-issue-form, #rp-receive-form, #rp-cancel").Count.ShouldBe(0);
+    }
 }
